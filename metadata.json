@@ -1,0 +1,6 @@
+{
+  "name": "Alder",
+  "description": "Calm, editorial personal AI assistant workspace interface.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
