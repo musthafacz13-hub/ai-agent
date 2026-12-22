@@ -3,6 +3,7 @@
 import { ArrowRight } from 'lucide-react';
 import { ChatComposer } from '@/components/chat/ChatComposer';
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import { FormattedDate } from '@/components/ui/FormattedDate';
 import { ResponsiveContainer } from '@/components/ui/ResponsiveContainer';
 import { useAppState } from '@/context/AppStateContext';
 
@@ -114,12 +115,10 @@ export function WelcomePanel({ mode }: WelcomePanelProps) {
                         <span className="font-mono-code text-[11px]">{conv.modelId}</span>
                       </p>
                     </div>
-                    <span className="shrink-0 text-xs tabular-nums text-[var(--text-secondary)]">
-                      {new Date(conv.updatedAt).toLocaleDateString([], {
-                        month: 'short',
-                        day: 'numeric',
-                      })}
-                    </span>
+                    <FormattedDate
+                      iso={conv.updatedAt}
+                      className="shrink-0 text-xs tabular-nums text-[var(--text-secondary)]"
+                    />
                   </button>
                 ))}
               </div>

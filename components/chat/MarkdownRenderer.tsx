@@ -139,9 +139,9 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
       <pre className="w-full overflow-x-auto p-3.5 font-mono-code text-[13px] leading-relaxed text-[var(--text-primary)]">
         <code>
           {codeLines.map((line, idx) => (
-            <div key={idx} className="min-w-max">
+            <span key={idx} className="block min-w-max">
               {highlightCodeLine(line)}
-            </div>
+            </span>
           ))}
         </code>
       </pre>

@@ -5,9 +5,11 @@ import { AnimatePresence, motion } from 'motion/react';
 import { SidebarNavContent } from '@/components/layout/AppSidebar';
 import { useAppState } from '@/context/AppStateContext';
 import { designTokens } from '@/lib/tokens';
+import { useIsHydrated } from '@/lib/use-hydrated';
 
 export function MobileSidebar() {
   const { mobileDrawerOpen, setMobileDrawerOpen } = useAppState();
+  const isHydrated = useIsHydrated();
 
   useEffect(() => {
     if (!mobileDrawerOpen) return;
@@ -25,6 +27,8 @@ export function MobileSidebar() {
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [mobileDrawerOpen, setMobileDrawerOpen]);
+
+  if (!isHydrated) return null;
 
   return (
     <AnimatePresence>

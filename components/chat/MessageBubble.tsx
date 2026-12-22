@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { AlertCircle, Check, Copy, RotateCcw } from 'lucide-react';
 import { MarkdownRenderer } from '@/components/chat/MarkdownRenderer';
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import { FormattedTime } from '@/components/ui/FormattedDate';
 import { useAppState } from '@/context/AppStateContext';
 import { ChatMessage } from '@/lib/types';
 
@@ -13,13 +14,8 @@ interface MessageBubbleProps {
   onRegenerate?: () => void;
 }
 
-function formatMessageTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+function hasValidTimestamp(iso: string): boolean {
+  return !Number.isNaN(new Date(iso).getTime());
 }
 
 export function MessageBubble({
@@ -30,7 +26,7 @@ export function MessageBubble({
   const { pushToast, isGenerating } = useAppState();
   const [copied, setCopied] = useState(false);
 
-  const timeLabel = formatMessageTime(message.createdAt);
+  const hasTime = hasValidTimestamp(message.createdAt);
 
   const handleCopy = () => {
     if (!message.content) return;
@@ -50,7 +46,7 @@ export function MessageBubble({
             </p>
           </div>
           <div className="mt-1 flex items-center justify-end gap-2 text-[11px] text-[var(--text-secondary)]">
-            {timeLabel && <span className="tabular-nums">{timeLabel}</span>}
+            {hasTime && <FormattedTime iso={message.createdAt} className="tabular-nums" />}
             <button
               type="button"
               onClick={handleCopy}
@@ -86,10 +82,10 @@ export function MessageBubble({
               </span>
             </>
           )}
-          {timeLabel && (
+          {hasTime && (
             <>
               <span aria-hidden="true">·</span>
-              <span className="tabular-nums">{timeLabel}</span>
+              <FormattedTime iso={message.createdAt} className="tabular-nums" />
             </>
           )}
         </div>

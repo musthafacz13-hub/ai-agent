@@ -36,6 +36,12 @@ export const metadata: Metadata = {
     title: 'Alder — Personal AI Assistant',
     description: 'Calm, editorial personal AI assistant workspace interface.',
   },
+  formatDetection: {
+    telephone: false,
+    date: false,
+    address: false,
+    email: false,
+  },
 };
 
 export const viewport: Viewport = {
@@ -51,7 +57,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${plusJakartaSans.variable} ${sourceSerif.variable} ${jetbrainsMono.variable}`}
       suppressHydrationWarning
     >
-      <body className="min-h-screen antialiased selection:bg-[var(--accent-soft)] selection:text-[var(--text-primary)]" suppressHydrationWarning>
+      <body className="min-h-screen antialiased selection:bg-[var(--accent-soft)] selection:text-[var(--text-primary)]">
         {children}
       </body>
     </html>

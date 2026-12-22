@@ -13,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { FormattedDate } from '@/components/ui/FormattedDate';
 import { Modal } from '@/components/ui/Modal';
 import { ResponsiveContainer } from '@/components/ui/ResponsiveContainer';
 import { useAppState } from '@/context/AppStateContext';
@@ -225,12 +226,7 @@ export function ConversationList() {
                       <p className="mt-0.5 truncate text-xs text-[var(--text-secondary)]">
                         <span className="tabular-nums">{conv.messages.length}</span> messages ·{' '}
                         <span className="font-mono-code text-[11px]">{conv.modelId || 'Unset'}</span> ·{' '}
-                        <span className="tabular-nums">
-                          {new Date(conv.updatedAt).toLocaleDateString([], {
-                            month: 'short',
-                            day: 'numeric',
-                          })}
-                        </span>
+                        <FormattedDate iso={conv.updatedAt} className="tabular-nums" />
                       </p>
                     </button>
 

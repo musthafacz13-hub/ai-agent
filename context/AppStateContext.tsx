@@ -8,9 +8,9 @@ import React, {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from 'react';
 import { DEFAULT_SETTINGS, UI_PREFERENCES_STORAGE_KEY } from '@/lib/config';
+import { useSystemPrefersDark } from '@/lib/use-hydrated';
 import { generateTitleFromMessage } from '@/lib/storage/conversations';
 import { ensureAnonymousSession } from '@/lib/supabase/auth';
 import { getSupabaseBrowserClient } from '@/lib/supabase/browser';
@@ -132,15 +132,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
-  const systemPrefersDark = useSyncExternalStore(
-    (onStoreChange) => {
-      const media = window.matchMedia('(prefers-color-scheme: dark)');
-      media.addEventListener('change', onStoreChange);
-      return () => media.removeEventListener('change', onStoreChange);
-    },
-    () => window.matchMedia('(prefers-color-scheme: dark)').matches,
-    () => false
-  );
+  const systemPrefersDark = useSystemPrefersDark();
 
   const [authStatus, setAuthStatus] = useState<AuthStatus>('initializing');
   const [authError, setAuthError] = useState<string | null>(null);

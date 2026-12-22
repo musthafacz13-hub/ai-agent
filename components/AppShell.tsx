@@ -67,10 +67,7 @@ export function AppShell() {
   };
 
   return (
-    <div
-      className="flex min-h-screen w-full bg-[var(--bg-main)] text-[var(--text-primary)]"
-      suppressHydrationWarning
-    >
+    <div className="flex min-h-screen w-full bg-[var(--bg-main)] text-[var(--text-primary)]">
       <AppSidebar />
       <MobileSidebar />
 

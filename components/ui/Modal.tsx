@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useId } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { designTokens } from '@/lib/tokens';
+import { useIsHydrated } from '@/lib/use-hydrated';
 import { cn } from '@/lib/utils';
 
 interface ModalProps {
@@ -25,6 +26,9 @@ export function Modal({
   footer,
   maxWidthClass = 'max-w-lg',
 }: ModalProps) {
+  const titleId = useId();
+  const isHydrated = useIsHydrated();
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -34,6 +38,8 @@ export function Modal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
+  if (!isHydrated) return null;
+
   return (
     <AnimatePresence>
       {open && (
@@ -41,7 +47,7 @@ export function Modal({
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="modal-title"
+          aria-labelledby={titleId}
         >
           <motion.div
             initial={{ opacity: 0 }}
@@ -67,7 +73,7 @@ export function Modal({
             <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-4">
               <div className="min-w-0">
                 <h2
-                  id="modal-title"
+                  id={titleId}
                   className="text-base font-semibold text-[var(--text-primary)]"
                 >
                   {title}
