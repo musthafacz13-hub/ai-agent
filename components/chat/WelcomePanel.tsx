@@ -1,12 +1,10 @@
 'use client';
 
-import { motion } from 'motion/react';
 import { FolderKanban, Layers, MessageSquare } from 'lucide-react';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { ChatComposer } from '@/components/chat/ChatComposer';
 import { ResponsiveContainer } from '@/components/ui/ResponsiveContainer';
 import { useAppState } from '@/context/AppStateContext';
-import { designTokens } from '@/lib/tokens';
 
 interface WelcomePanelProps {
   mode: 'home' | 'new-chat';
@@ -18,15 +16,7 @@ export function WelcomePanel({ mode }: WelcomePanelProps) {
   return (
     <div className="flex min-h-[calc(100vh-3.25rem)] flex-col justify-between py-8 sm:py-12">
       <ResponsiveContainer size="reading" className="my-auto flex flex-col items-center">
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{
-            duration: designTokens.motion.durationNormal,
-            ease: designTokens.motion.easeEditorial,
-          }}
-          className="w-full"
-        >
+        <div className="w-full">
           <div className="mb-8 text-center">
             <div className="mb-4 flex justify-center">
               <BrandLogo size="md" showWordmark={false} />
@@ -79,7 +69,7 @@ export function WelcomePanel({ mode }: WelcomePanelProps) {
               </div>
             </div>
           )}
-        </motion.div>
+        </div>
       </ResponsiveContainer>
     </div>
   );

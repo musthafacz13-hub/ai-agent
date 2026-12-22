@@ -121,7 +121,7 @@ export function AppShell() {
       <div className="flex min-w-0 flex-1 flex-col">
         <AppHeader />
         <main className="min-w-0 flex-1">
-          <AnimatePresence mode="wait">
+          <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={activeScreen}
               initial={{ opacity: 0, y: 4 }}
