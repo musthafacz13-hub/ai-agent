@@ -1,6 +1,7 @@
 'use client';
 
-import { AlertCircle, Check, Cpu, RefreshCw, ShieldCheck } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { AlertCircle, Check, Cpu, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { ResponsiveContainer } from '@/components/ui/ResponsiveContainer';
 import { useAppState } from '@/context/AppStateContext';
 import { cn } from '@/lib/utils';
@@ -13,16 +14,30 @@ export function ModelConfigScreen() {
     availableModels,
     refreshProviderStatus,
     selectedModelId,
-    setSelectedModelId,
+    selectedProviderId,
+    setSelectedModel,
     pushToast,
   } = useAppState();
 
+  const [modelFilter, setModelFilter] = useState('');
+
   const providers = providerStatus?.providers ?? [];
-  const primaryProvider = providers.find((p) => p.primary);
-  const activeModelId =
-    availableModels.find((m) => m.id === selectedModelId)?.id ??
-    availableModels[0]?.id ??
-    '';
+  const hasProviderError = providers.some((p) => p.status === 'error');
+  const activeModel =
+    availableModels.find(
+      (m) => m.id === selectedModelId && (!selectedProviderId || m.providerId === selectedProviderId)
+    ) ?? availableModels[0];
+
+  const filteredModels = useMemo(() => {
+    const q = modelFilter.trim().toLowerCase();
+    if (!q) return availableModels;
+    return availableModels.filter(
+      (m) =>
+        m.id.toLowerCase().includes(q) ||
+        m.providerId.toLowerCase().includes(q) ||
+        (m.description?.toLowerCase().includes(q) ?? false)
+    );
+  }, [availableModels, modelFilter]);
 
   return (
     <ResponsiveContainer size="wide" className="py-6 sm:py-9">
@@ -134,67 +149,91 @@ export function ModelConfigScreen() {
 
       {/* Available Configured Models */}
       <div className="mt-6">
-        <h3 className="mb-3 text-xs font-medium text-[var(--text-secondary)]">
-          Available models
-        </h3>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-xs font-medium text-[var(--text-secondary)]">
+            Available models
+          </h3>
+          {availableModels.length > 6 && (
+            <div className="relative w-full max-w-xs">
+              <Search
+                size={13}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-secondary)]"
+              />
+              <input
+                type="search"
+                value={modelFilter}
+                onChange={(e) => setModelFilter(e.target.value)}
+                placeholder="Filter models..."
+                aria-label="Filter available models"
+                className="w-full rounded-[9px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--accent)] focus:outline-none"
+              />
+            </div>
+          )}
+        </div>
 
         {providerLoading ? (
           <div className="rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-6 text-xs text-[var(--text-secondary)]">
             Fetching available models from server...
           </div>
         ) : availableModels.length > 0 ? (
-          <div
-            role="radiogroup"
-            aria-label="Available AI models"
-            className="divide-y divide-[var(--border-subtle)] rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
-          >
-            {availableModels.map((model) => {
-              const isSelected = activeModelId === model.id;
-              return (
-                <button
-                  key={`${model.providerId}:${model.id}`}
-                  type="button"
-                  role="radio"
-                  aria-checked={isSelected}
-                  onClick={() => {
-                    setSelectedModelId(model.id);
-                    pushToast({ title: `Model switched to ${model.id}` });
-                  }}
-                  className={cn(
-                    'flex min-h-[56px] w-full items-start justify-between gap-3 px-4 py-3.5 text-left transition-colors first:rounded-t-[14px] last:rounded-b-[14px] sm:gap-4 sm:px-5 sm:py-4',
-                    isSelected ? 'bg-[var(--accent-soft)]' : 'hover:bg-[var(--bg-hover)]'
-                  )}
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="font-mono-code truncate text-sm font-medium text-[var(--text-primary)]">
-                      {model.id}
-                    </p>
-                    {model.description && (
-                      <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                        {model.description}
-                      </p>
-                    )}
-                  </div>
-
-                  <span
+          filteredModels.length === 0 ? (
+            <div className="rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-5 text-xs text-[var(--text-secondary)] sm:px-5">
+              No models match &ldquo;{modelFilter.trim()}&rdquo;.
+            </div>
+          ) : (
+            <div
+              role="radiogroup"
+              aria-label="Available AI models"
+              className="divide-y divide-[var(--border-subtle)] rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+            >
+              {filteredModels.map((model) => {
+                const isSelected =
+                  activeModel?.id === model.id && activeModel?.providerId === model.providerId;
+                return (
+                  <button
+                    key={`${model.providerId}:${model.id}`}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    onClick={() => {
+                      setSelectedModel(model.id, model.providerId);
+                      pushToast({ title: `Model switched to ${model.id}` });
+                    }}
                     className={cn(
-                      'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors',
-                      isSelected
-                        ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]'
-                        : 'border-[var(--border-strong)] bg-[var(--bg-main)]'
+                      'flex min-h-[56px] w-full items-start justify-between gap-3 px-4 py-3.5 text-left transition-colors first:rounded-t-[14px] last:rounded-b-[14px] sm:gap-4 sm:px-5 sm:py-4',
+                      isSelected ? 'bg-[var(--accent-soft)]' : 'hover:bg-[var(--bg-hover)]'
                     )}
                   >
-                    {isSelected && <Check size={12} strokeWidth={2.5} />}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-mono-code truncate text-sm font-medium text-[var(--text-primary)]">
+                        {model.id}
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                        <span className="capitalize">{model.providerId}</span>
+                        {model.description ? ` · ${model.description}` : ''}
+                      </p>
+                    </div>
+
+                    <span
+                      className={cn(
+                        'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors',
+                        isSelected
+                          ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]'
+                          : 'border-[var(--border-strong)] bg-[var(--bg-main)]'
+                      )}
+                    >
+                      {isSelected && <Check size={12} strokeWidth={2.5} />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )
         ) : (
           <div className="rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-5 text-xs leading-relaxed text-[var(--text-secondary)] sm:px-5">
-            {primaryProvider?.status === 'error'
+            {hasProviderError
               ? 'Unable to load models until the provider connection error above is resolved.'
-              : 'No models available. Configure GROQ_API_KEY in your server environment to load live models.'}
+              : 'No models available. Configure GROQ_API_KEY (primary) or OPENROUTER_API_KEY (secondary) in your server environment to load live models.'}
           </div>
         )}
       </div>

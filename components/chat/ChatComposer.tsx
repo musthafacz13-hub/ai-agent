@@ -67,10 +67,10 @@ export function ChatComposer({
           onKeyDown={handleKeyDown}
           placeholder={
             providerLoading
-              ? 'Checking AI provider...'
+              ? 'Checking AI providers...'
               : isProviderConfigured
                 ? placeholder
-                : 'Configure GROQ_API_KEY in server environment to chat...'
+                : 'Configure GROQ_API_KEY or OPENROUTER_API_KEY on the server to chat...'
           }
           aria-label="Message composer"
           className="w-full resize-none bg-transparent px-1.5 py-1 text-base leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none sm:text-[1em]"
@@ -79,7 +79,7 @@ export function ChatComposer({
         {!providerLoading && !isProviderConfigured && (
           <div className="mt-1.5 flex items-center justify-between gap-2 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-muted)] px-3 py-2 text-xs">
             <span className="min-w-0 truncate text-[var(--text-secondary)]">
-              Groq is not configured
+              No AI provider configured
             </span>
             <button
               type="button"

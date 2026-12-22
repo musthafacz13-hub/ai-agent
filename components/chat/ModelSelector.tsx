@@ -12,17 +12,21 @@ export function ModelSelector() {
     availableModels,
     isProviderConfigured,
     selectedModelId,
-    setSelectedModelId,
+    selectedProviderId,
+    setSelectedModel,
     navigate,
     pushToast,
   } = useAppState();
 
   const current =
-    availableModels.find((m) => m.id === selectedModelId) ?? availableModels[0];
+    availableModels.find(
+      (m) => m.id === selectedModelId && (!selectedProviderId || m.providerId === selectedProviderId)
+    ) ?? availableModels[0];
 
+  const connectedProviders = providerStatus?.providers.filter((p) => p.configured) ?? [];
   const primaryProvider = providerStatus?.providers.find((p) => p.primary);
   const triggerLabel = providerLoading
-    ? 'Checking provider...'
+    ? 'Checking providers...'
     : current
       ? current.id
       : 'No model available';
@@ -50,7 +54,11 @@ export function ModelSelector() {
       {(close) => (
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-2 px-2.5 pt-1.5 pb-1 text-[11px] text-[var(--text-secondary)]">
-            <span>{primaryProvider?.name ?? 'Groq'}</span>
+            <span>
+              {connectedProviders.length > 0
+                ? connectedProviders.map((p) => p.name).join(' · ')
+                : 'AI Providers'}
+            </span>
             <span>
               {providerLoading
                 ? 'Checking...'
@@ -63,17 +71,18 @@ export function ModelSelector() {
           {availableModels.length === 0 ? (
             <div className="px-2.5 py-2 text-xs leading-relaxed text-[var(--text-secondary)]">
               {primaryProvider?.message ||
-                'No configured models available. Add GROQ_API_KEY in server settings.'}
+                'No configured models available. Add GROQ_API_KEY or OPENROUTER_API_KEY in server environment variables.'}
             </div>
           ) : (
             availableModels.map((model) => {
-              const selected = model.id === current?.id;
+              const selected =
+                model.id === current?.id && model.providerId === current?.providerId;
               return (
                 <button
                   key={`${model.providerId}:${model.id}`}
                   type="button"
                   onClick={() => {
-                    setSelectedModelId(model.id);
+                    setSelectedModel(model.id, model.providerId);
                     pushToast({ title: `Model switched to ${model.id}` });
                     close();
                   }}
@@ -86,11 +95,10 @@ export function ModelSelector() {
                     <p className="font-mono-code truncate text-xs font-medium text-[var(--text-primary)]">
                       {model.id}
                     </p>
-                    {model.description && (
-                      <p className="mt-0.5 line-clamp-1 text-[11px] text-[var(--text-secondary)]">
-                        {model.description}
-                      </p>
-                    )}
+                    <p className="mt-0.5 line-clamp-1 text-[11px] text-[var(--text-secondary)]">
+                      <span className="capitalize">{model.providerId}</span>
+                      {model.description ? ` · ${model.description}` : ''}
+                    </p>
                   </div>
                   {selected && (
                     <Check size={14} className="mt-0.5 shrink-0 text-[var(--accent)]" />

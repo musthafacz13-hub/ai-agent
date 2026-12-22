@@ -14,6 +14,10 @@ export type FontScale = 'compact' | 'default' | 'comfortable';
 
 export type SupportedLanguage = 'English' | 'Spanish' | 'French' | 'German' | 'Japanese';
 
+export type AuthStatus = 'initializing' | 'ready' | 'unconfigured' | 'error';
+
+export type StorageBackend = 'supabase' | 'unconfigured';
+
 export type {
   ProviderId,
   ProviderConnectionStatus,
@@ -22,12 +26,15 @@ export type {
   ProviderStatusResponse,
 } from '@/lib/ai/types';
 
+import type { ProviderId } from '@/lib/ai/types';
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   createdAt: string;
   modelId?: string;
+  providerId?: ProviderId;
   status?: 'streaming' | 'complete' | 'error';
   error?: string;
 }
@@ -38,6 +45,9 @@ export interface Conversation {
   createdAt: string;
   updatedAt: string;
   modelId: string;
+  providerId?: ProviderId;
+  isPinned: boolean;
+  isArchived: boolean;
   messages: ChatMessage[];
 }
 

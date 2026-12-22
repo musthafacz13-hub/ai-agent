@@ -1,10 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { ProviderRequestError } from '@/lib/ai/providers/groq';
-import { hasAnyConfiguredProvider, resolveProviderForModel } from '@/lib/ai/registry';
+import { ProviderRequestError } from '@/lib/ai/openai-compatible';
+import {
+  getProviderAdapter,
+  hasAnyConfiguredProvider,
+  resolveProviderForModel,
+} from '@/lib/ai/registry';
 import { SUPPORTED_LANGUAGES } from '@/lib/config';
 
 const chatRequestSchema = z.object({
+  providerId: z.enum(['groq', 'openrouter']).optional(),
   modelId: z.string().trim().min(1, 'Select an available model before sending a message.'),
   language: z.enum(SUPPORTED_LANGUAGES as [string, ...string[]]).optional(),
   messages: z
@@ -23,7 +28,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         error:
-          'GROQ_API_KEY is not configured. Add GROQ_API_KEY to your server environment variables to enable chat.',
+          'No AI provider is configured. Add GROQ_API_KEY (primary) or OPENROUTER_API_KEY (secondary) to your server environment variables.',
       },
       { status: 503 }
     );
@@ -42,7 +47,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: firstIssue }, { status: 400 });
   }
 
-  const { modelId, messages, language } = parsed.data;
+  const { providerId, modelId, messages, language } = parsed.data;
 
   const lastMessage = messages[messages.length - 1];
   if (lastMessage.role !== 'user') {
@@ -52,9 +57,21 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  if (providerId) {
+    const requestedAdapter = getProviderAdapter(providerId);
+    if (!requestedAdapter || !requestedAdapter.isConfigured()) {
+      return NextResponse.json(
+        {
+          error: `Selected provider "${providerId}" is not configured on the server.`,
+        },
+        { status: 503 }
+      );
+    }
+  }
+
   let adapter;
   try {
-    adapter = await resolveProviderForModel(modelId);
+    adapter = await resolveProviderForModel(modelId, providerId);
   } catch (err) {
     if (err instanceof ProviderRequestError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
@@ -68,7 +85,9 @@ export async function POST(req: NextRequest) {
   if (!adapter) {
     return NextResponse.json(
       {
-        error: `Model "${modelId}" is not available on your configured provider. Refresh Models and select an active model.`,
+        error: providerId
+          ? `Model "${modelId}" is not available on provider "${providerId}". Refresh Models and select an active model.`
+          : `Model "${modelId}" is not available on your configured providers. Refresh Models and select an active model.`,
       },
       { status: 400 }
     );

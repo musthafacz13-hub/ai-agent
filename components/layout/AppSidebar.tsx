@@ -6,6 +6,7 @@ import {
   Cpu,
   PanelLeftClose,
   PanelLeftOpen,
+  Pin,
   Search,
   Settings,
   SquarePen,
@@ -39,6 +40,8 @@ export function SidebarNavContent({
     isProviderConfigured,
     providerLoading,
   } = useAppState();
+
+  const recentConversations = conversations.filter((c) => !c.isArchived);
 
   const navItemClass = (screens: ScreenId[]) =>
     cn(
@@ -149,7 +152,7 @@ export function SidebarNavContent({
               <span className="text-[11px] font-medium text-[var(--text-secondary)]">
                 Conversations
               </span>
-              {conversations.length > 0 && (
+              {recentConversations.length > 0 && (
                 <button
                   type="button"
                   onClick={() => navigate('history')}
@@ -160,13 +163,13 @@ export function SidebarNavContent({
               )}
             </div>
 
-            {conversations.length === 0 ? (
+            {recentConversations.length === 0 ? (
               <p className="px-2.5 py-2 text-xs text-[var(--text-tertiary)]">
                 No conversations yet.
               </p>
             ) : (
               <div className="space-y-0.5">
-                {conversations.slice(0, 15).map((conv) => {
+                {recentConversations.slice(0, 15).map((conv) => {
                   const isActive = activeScreen === 'chat' && activeConversationId === conv.id;
                   return (
                     <button
@@ -174,13 +177,16 @@ export function SidebarNavContent({
                       type="button"
                       onClick={() => selectConversation(conv.id)}
                       className={cn(
-                        'flex w-full items-center rounded-[8px] px-2.5 py-2 text-left text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
+                        'flex w-full items-center gap-1.5 rounded-[8px] px-2.5 py-2 text-left text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
                         isMobile && 'min-h-[44px]',
                         isActive
                           ? 'bg-[var(--bg-hover)] font-medium text-[var(--text-primary)]'
                           : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                       )}
                     >
+                      {conv.isPinned && (
+                        <Pin size={11} className="shrink-0 text-[var(--accent)]" aria-label="Pinned" />
+                      )}
                       <span className="truncate">{conv.title}</span>
                     </button>
                   );

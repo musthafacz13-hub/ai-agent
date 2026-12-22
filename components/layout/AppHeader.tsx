@@ -2,10 +2,14 @@
 
 import { useState } from 'react';
 import {
+  Archive,
+  ArchiveRestore,
   Menu,
   Moon,
   MoreHorizontal,
   Pencil,
+  Pin,
+  PinOff,
   Search,
   SquarePen,
   Sun,
@@ -38,6 +42,8 @@ export function AppHeader() {
     resolvedTheme,
     updateSettings,
     renameConversation,
+    togglePinConversation,
+    toggleArchiveConversation,
     deleteConversation,
   } = useAppState();
 
@@ -139,6 +145,36 @@ export function AppHeader() {
                   <button
                     type="button"
                     onClick={() => {
+                      togglePinConversation(activeConversation.id);
+                      close();
+                    }}
+                    className="flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  >
+                    {activeConversation.isPinned ? (
+                      <PinOff size={14} className="text-[var(--text-secondary)]" />
+                    ) : (
+                      <Pin size={14} className="text-[var(--text-secondary)]" />
+                    )}
+                    <span>{activeConversation.isPinned ? 'Unpin' : 'Pin'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toggleArchiveConversation(activeConversation.id);
+                      close();
+                    }}
+                    className="flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  >
+                    {activeConversation.isArchived ? (
+                      <ArchiveRestore size={14} className="text-[var(--text-secondary)]" />
+                    ) : (
+                      <Archive size={14} className="text-[var(--text-secondary)]" />
+                    )}
+                    <span>{activeConversation.isArchived ? 'Restore' : 'Archive'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
                       setRenameDraft(activeConversation.title);
                       setRenameOpen(true);
                       close();
@@ -217,7 +253,7 @@ export function AppHeader() {
         open={deleteConfirmOpen}
         onClose={() => setDeleteConfirmOpen(false)}
         title="Delete conversation?"
-        description="This permanently removes the conversation from your browser storage."
+        description="This permanently removes the conversation and all of its messages."
         maxWidthClass="max-w-md"
         footer={
           <>

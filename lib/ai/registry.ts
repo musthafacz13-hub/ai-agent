@@ -1,18 +1,15 @@
 import { groqProvider } from '@/lib/ai/providers/groq';
 import { openRouterProvider } from '@/lib/ai/providers/openrouter';
-import { AIProviderAdapter, ProviderStatusResponse } from '@/lib/ai/types';
+import { AIProviderAdapter, ProviderId, ProviderStatusResponse } from '@/lib/ai/types';
 
-function getActiveAdapters(): AIProviderAdapter[] {
-  const adapters: AIProviderAdapter[] = [groqProvider];
-  if (openRouterProvider.isConfigured()) {
-    adapters.push(openRouterProvider);
-  }
-  return adapters;
+const ALL_ADAPTERS: AIProviderAdapter[] = [groqProvider, openRouterProvider];
+
+export function getProviderAdapter(providerId: ProviderId): AIProviderAdapter | null {
+  return ALL_ADAPTERS.find((adapter) => adapter.id === providerId) ?? null;
 }
 
 export async function getProviderStatus(): Promise<ProviderStatusResponse> {
-  const adapters = getActiveAdapters();
-  const providers = await Promise.all(adapters.map((adapter) => adapter.checkStatus()));
+  const providers = await Promise.all(ALL_ADAPTERS.map((adapter) => adapter.checkStatus()));
 
   const connectedPrimary = providers.find((p) => p.primary && p.configured && p.models.length > 0);
   const firstConnected =
@@ -27,21 +24,36 @@ export async function getProviderStatus(): Promise<ProviderStatusResponse> {
 }
 
 export async function resolveProviderForModel(
-  modelId: string
+  modelId: string,
+  preferredProviderId?: ProviderId
 ): Promise<AIProviderAdapter | null> {
-  const adapters = getActiveAdapters();
-  for (const adapter of adapters) {
+  if (preferredProviderId) {
+    const preferred = getProviderAdapter(preferredProviderId);
+    if (!preferred || !preferred.isConfigured()) {
+      return null;
+    }
+    const supported = await preferred.hasModel(modelId);
+    return supported ? preferred : null;
+  }
+
+  let lastError: unknown = null;
+  for (const adapter of ALL_ADAPTERS) {
     if (!adapter.isConfigured()) continue;
     try {
       const supported = await adapter.hasModel(modelId);
       if (supported) return adapter;
-    } catch {
-      // Allow downstream error handling if provider verification failed
+    } catch (err) {
+      lastError = err;
     }
   }
+
+  if (lastError) {
+    throw lastError;
+  }
+
   return null;
 }
 
 export function hasAnyConfiguredProvider(): boolean {
-  return getActiveAdapters().some((adapter) => adapter.isConfigured());
+  return ALL_ADAPTERS.some((adapter) => adapter.isConfigured());
 }

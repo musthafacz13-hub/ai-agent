@@ -10,18 +10,31 @@ import React, {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { DEFAULT_SETTINGS, PREFERENCES_STORAGE_KEY } from '@/lib/config';
+import { DEFAULT_SETTINGS, UI_PREFERENCES_STORAGE_KEY } from '@/lib/config';
+import { generateTitleFromMessage } from '@/lib/storage/conversations';
+import { ensureAnonymousSession } from '@/lib/supabase/auth';
+import { getSupabaseBrowserClient } from '@/lib/supabase/browser';
 import {
-  generateTitleFromMessage,
-  localConversationStorage,
-} from '@/lib/storage/conversations';
+  clearAllConversationRows,
+  createConversationRow,
+  deleteConversationRow,
+  deleteMessageRow,
+  listConversationsWithMessages,
+  updateConversationRow,
+  upsertMessageRow,
+} from '@/lib/supabase/repositories/conversations';
+import { ensureProfile } from '@/lib/supabase/repositories/profiles';
+import { loadUserSettings, saveUserSettings } from '@/lib/supabase/repositories/settings';
 import {
+  AuthStatus,
   ChatMessage,
   Conversation,
+  ProviderId,
   ProviderModel,
   ProviderStatusResponse,
   ScreenId,
   SettingsState,
+  StorageBackend,
   ToastItem,
 } from '@/lib/types';
 
@@ -35,6 +48,13 @@ interface AppContextValue {
   setMobileDrawerOpen: (v: boolean) => void;
   resolvedTheme: 'light' | 'dark';
 
+  // Supabase auth & persistence status (anonymous auth, no login screens)
+  authStatus: AuthStatus;
+  authError: string | null;
+  storageBackend: StorageBackend;
+  dataLoading: boolean;
+  retryAuth: () => Promise<void>;
+
   // Provider & model status (verified from server)
   providerStatus: ProviderStatusResponse | null;
   providerLoading: boolean;
@@ -43,7 +63,8 @@ interface AppContextValue {
   isProviderConfigured: boolean;
   refreshProviderStatus: () => Promise<void>;
   selectedModelId: string;
-  setSelectedModelId: (id: string) => void;
+  selectedProviderId: ProviderId | null;
+  setSelectedModel: (modelId: string, providerId?: ProviderId) => void;
 
   // Conversations & streaming
   conversations: Conversation[];
@@ -56,13 +77,15 @@ interface AppContextValue {
   stopGeneration: () => void;
   regenerateResponse: (conversationId: string) => Promise<void>;
   renameConversation: (id: string, nextTitle: string) => void;
+  togglePinConversation: (id: string) => void;
+  toggleArchiveConversation: (id: string) => void;
   deleteConversation: (id: string) => void;
   clearAllConversations: () => void;
 
   // Settings
   settings: SettingsState;
   updateSettings: (partial: Partial<SettingsState>) => void;
-  resetLocalPreferences: () => void;
+  resetPreferences: () => void;
 
   // Toasts
   toasts: ToastItem[];
@@ -72,11 +95,36 @@ interface AppContextValue {
 
 const AppStateContext = createContext<AppContextValue | null>(null);
 
-function makeId(prefix: string): string {
+function makeUuid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `${prefix}-${crypto.randomUUID()}`;
+    return crypto.randomUUID();
   }
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  // RFC 4122 v4 fallback for environments without crypto.randomUUID
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
+    const rand = Math.floor(Math.random() * 16);
+    const value = char === 'x' ? rand : (rand & 0x3) | 0x8;
+    return value.toString(16);
+  });
+}
+
+function sortConversations(list: Conversation[]): Conversation[] {
+  return [...list].sort((a, b) => {
+    if (a.isPinned !== b.isPinned) {
+      return a.isPinned ? -1 : 1;
+    }
+    return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+  });
+}
+
+interface ActiveStreamMeta {
+  controller: AbortController;
+  conversationId: string;
+  assistantMsgId: string;
+  modelId: string;
+  providerId?: ProviderId;
+  createdAt: string;
+  getContent: () => string;
+  markFinalized: () => boolean;
 }
 
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
@@ -94,10 +142,16 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     () => false
   );
 
+  const [authStatus, setAuthStatus] = useState<AuthStatus>('initializing');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authUserId, setAuthUserId] = useState<string | null>(null);
+  const [dataLoading, setDataLoading] = useState(false);
+
   const [providerStatus, setProviderStatus] = useState<ProviderStatusResponse | null>(null);
   const [providerLoading, setProviderLoading] = useState(true);
   const [providerError, setProviderError] = useState<string | null>(null);
   const [selectedModelId, setSelectedModelId] = useState<string>('');
+  const [selectedProviderId, setSelectedProviderId] = useState<ProviderId | null>(null);
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
@@ -105,25 +159,61 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const [settings, setSettings] = useState<SettingsState>(DEFAULT_SETTINGS);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const [hydrated, setHydrated] = useState(false);
+  const [uiHydrated, setUiHydrated] = useState(false);
 
-  const abortRef = useRef<AbortController | null>(null);
+  const activeStreamRef = useRef<ActiveStreamMeta | null>(null);
   const conversationsRef = useRef<Conversation[]>([]);
+  const settingsRef = useRef<SettingsState>(DEFAULT_SETTINGS);
+  const authUserIdRef = useRef<string | null>(null);
+
   useEffect(() => {
     conversationsRef.current = conversations;
   }, [conversations]);
 
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+
+  useEffect(() => {
+    authUserIdRef.current = authUserId;
+  }, [authUserId]);
+
+  const storageBackend: StorageBackend = authStatus === 'ready' ? 'supabase' : 'unconfigured';
+
   const pushToast = useCallback((toast: Omit<ToastItem, 'id'>) => {
-    const id = makeId('toast');
+    const id = makeUuid();
     setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 3600);
+    }, 3800);
   }, []);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
+
+  const availableModels = useMemo(
+    () =>
+      providerStatus?.providers
+        .filter((p) => p.configured)
+        .flatMap((p) => p.models) ?? [],
+    [providerStatus]
+  );
+
+  const isProviderConfigured = availableModels.length > 0;
+
+  const setSelectedModel = useCallback(
+    (modelId: string, providerId?: ProviderId) => {
+      setSelectedModelId(modelId);
+      if (providerId) {
+        setSelectedProviderId(providerId);
+        return;
+      }
+      const match = availableModels.find((m) => m.id === modelId);
+      setSelectedProviderId(match?.providerId ?? null);
+    },
+    [availableModels]
+  );
 
   const refreshProviderStatus = useCallback(async () => {
     setProviderLoading(true);
@@ -140,11 +230,19 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         .filter((p) => p.configured)
         .flatMap((p) => p.models);
 
-      setSelectedModelId((prev) => {
-        if (prev && liveModels.some((m) => m.id === prev)) {
-          return prev;
+      setSelectedModelId((prevModelId) => {
+        const currentMatch = prevModelId
+          ? liveModels.find((m) => m.id === prevModelId)
+          : undefined;
+        if (currentMatch) {
+          setSelectedProviderId(currentMatch.providerId);
+          return currentMatch.id;
         }
-        return data.defaultModelId ?? '';
+        const defaultMatch = data.defaultModelId
+          ? liveModels.find((m) => m.id === data.defaultModelId)
+          : liveModels[0];
+        setSelectedProviderId(defaultMatch?.providerId ?? null);
+        return defaultMatch?.id ?? '';
       });
     } catch (err) {
       setProviderError(err instanceof Error ? err.message : 'Unable to reach server.');
@@ -153,79 +251,122 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Hydrate persisted UI preferences and conversations asynchronously after mount
+  const hydrateUserData = useCallback(
+    async (userId: string) => {
+      setDataLoading(true);
+      try {
+        // Ensure profile row exists without overwriting existing profile fields
+        const profileRes = await ensureProfile(userId);
+        if (!profileRes.ok && profileRes.error) {
+          pushToast({ title: profileRes.error, variant: 'warning' });
+        }
+
+        // Load settings without overwriting saved DB values with defaults on init
+        const [settingsRes, convRes] = await Promise.all([
+          loadUserSettings(userId),
+          listConversationsWithMessages(userId, { limit: 100, offset: 0 }),
+        ]);
+
+        if (settingsRes.ok && settingsRes.data) {
+          setSettings(settingsRes.data);
+        } else if (!settingsRes.ok && settingsRes.error) {
+          pushToast({ title: settingsRes.error, variant: 'warning' });
+        }
+
+        if (convRes.ok) {
+          setConversations(sortConversations(convRes.data));
+        } else if (convRes.error) {
+          pushToast({ title: convRes.error, variant: 'warning' });
+        }
+      } finally {
+        setDataLoading(false);
+      }
+    },
+    [pushToast]
+  );
+
+  const initializeAuth = useCallback(async () => {
+    setAuthStatus('initializing');
+    setAuthError(null);
+
+    const result = await ensureAnonymousSession();
+    if (result.status === 'ready' && result.userId) {
+      setAuthUserId(result.userId);
+      setAuthStatus('ready');
+      setAuthError(null);
+      await hydrateUserData(result.userId);
+      return;
+    }
+
+    setAuthUserId(null);
+    setAuthStatus(result.status);
+    setAuthError(result.error);
+  }, [hydrateUserData]);
+
+  // Restore UI-only preferences (sidebar collapse) after mount
   useEffect(() => {
     const id = window.setTimeout(() => {
       try {
-        const raw = window.localStorage.getItem(PREFERENCES_STORAGE_KEY);
+        const raw = window.localStorage.getItem(UI_PREFERENCES_STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw) as {
-            settings?: Partial<SettingsState>;
-            selectedModelId?: string;
             sidebarCollapsed?: boolean;
           };
-          if (parsed.settings) {
-            setSettings((prev) => ({ ...prev, ...parsed.settings }));
-          }
-          if (typeof parsed.selectedModelId === 'string' && parsed.selectedModelId) {
-            setSelectedModelId(parsed.selectedModelId);
-          }
           if (parsed.sidebarCollapsed !== undefined) {
             setSidebarCollapsed(Boolean(parsed.sidebarCollapsed));
           }
         }
       } catch {
-        // Ignore malformed preferences
+        // Ignore malformed UI state
       }
-
-      const loaded = localConversationStorage.loadAll();
-      if (loaded.ok) {
-        setConversations(loaded.data);
-      } else if (loaded.error) {
-        pushToast({ title: loaded.error, variant: 'warning' });
-      }
-      setHydrated(true);
+      setUiHydrated(true);
     }, 0);
     return () => window.clearTimeout(id);
-  }, [pushToast]);
+  }, []);
 
-  // Verify provider status on mount
+  // Persist UI-only preferences
   useEffect(() => {
-    const id = window.setTimeout(() => {
-      void refreshProviderStatus();
-    }, 0);
-    return () => window.clearTimeout(id);
-  }, [refreshProviderStatus]);
-
-  // Persist preferences
-  useEffect(() => {
-    if (!hydrated) return;
+    if (!uiHydrated) return;
     try {
       window.localStorage.setItem(
-        PREFERENCES_STORAGE_KEY,
-        JSON.stringify({
-          settings,
-          selectedModelId,
-          sidebarCollapsed,
-        })
+        UI_PREFERENCES_STORAGE_KEY,
+        JSON.stringify({ sidebarCollapsed })
       );
     } catch {
       // Ignore storage quota errors
     }
-  }, [settings, selectedModelId, sidebarCollapsed, hydrated]);
+  }, [sidebarCollapsed, uiHydrated]);
 
-  // Persist conversations whenever updated after hydration
+  // Start anonymous Supabase auth + load live provider status after mount
   useEffect(() => {
-    if (!hydrated) return;
-    const res = localConversationStorage.saveAll(conversations);
-    if (!res.ok && res.error) {
-      const errorMsg = res.error;
-      const id = window.setTimeout(() => {
-        pushToast({ title: errorMsg, variant: 'warning' });
-      }, 0);
-      return () => window.clearTimeout(id);
-    }
-  }, [conversations, hydrated, pushToast]);
+    const id = window.setTimeout(() => {
+      void initializeAuth();
+      void refreshProviderStatus();
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [initializeAuth, refreshProviderStatus]);
+
+  // Listen for session refresh / sign-out events
+  useEffect(() => {
+    const client = getSupabaseBrowserClient();
+    if (!client) return;
+
+    const { data: subscription } = client.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        setAuthUserId(null);
+        setAuthStatus('error');
+        setAuthError('Your anonymous session ended. Retry to reconnect.');
+      } else if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session?.user?.id) {
+        setAuthUserId(session.user.id);
+        setAuthStatus('ready');
+        setAuthError(null);
+      }
+    });
+
+    return () => {
+      subscription.subscription.unsubscribe();
+    };
+  }, []);
 
   const resolvedTheme: 'light' | 'dark' =
     settings.theme === 'system'
@@ -251,16 +392,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     root.dataset.fontScale = settings.fontScale;
   }, [resolvedTheme, settings.reduceMotion, settings.fontScale]);
 
-  const availableModels = useMemo(
-    () =>
-      providerStatus?.providers
-        .filter((p) => p.configured)
-        .flatMap((p) => p.models) ?? [],
-    [providerStatus]
-  );
-
-  const isProviderConfigured = availableModels.length > 0;
-
   const navigate = useCallback((screen: ScreenId) => {
     setActiveScreen(screen);
     setMobileDrawerOpen(false);
@@ -278,37 +409,116 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setMobileDrawerOpen(false);
   }, []);
 
+  const persistAssistantMessage = useCallback(
+    async (
+      conversationId: string,
+      message: ChatMessage
+    ) => {
+      const userId = authUserIdRef.current;
+      if (!userId) return;
+
+      const res = await upsertMessageRow(userId, conversationId, message);
+      if (!res.ok && res.error) {
+        pushToast({
+          title: 'Failed to save reply to database',
+          description: res.error,
+          variant: 'warning',
+        });
+      }
+    },
+    [pushToast]
+  );
+
   const stopGeneration = useCallback(() => {
-    if (abortRef.current) {
-      abortRef.current.abort();
-      abortRef.current = null;
+    const active = activeStreamRef.current;
+    if (!active) {
+      setIsGenerating(false);
+      return;
     }
+
+    activeStreamRef.current = null;
+    active.controller.abort();
     setIsGenerating(false);
+
+    const partialContent = active.getContent();
+    const shouldFinalize = active.markFinalized();
+
     setConversations((prev) =>
-      prev.map((c) => ({
-        ...c,
-        messages: c.messages.map((m) =>
-          m.status === 'streaming' ? { ...m, status: 'complete' } : m
-        ),
-      }))
+      prev.map((c) =>
+        c.id === active.conversationId
+          ? {
+              ...c,
+              messages: c.messages.map((m) =>
+                m.id === active.assistantMsgId
+                  ? {
+                      ...m,
+                      content: partialContent,
+                      status: partialContent.trim().length > 0 ? 'complete' : 'error',
+                      error:
+                        partialContent.trim().length > 0
+                          ? undefined
+                          : 'Generation stopped before any text was received.',
+                    }
+                  : m
+              ),
+            }
+          : c
+      )
     );
-  }, []);
+
+    if (shouldFinalize) {
+      const finalizedMsg: ChatMessage = {
+        id: active.assistantMsgId,
+        role: 'assistant',
+        content: partialContent,
+        createdAt: active.createdAt,
+        modelId: active.modelId,
+        providerId: active.providerId,
+        status: partialContent.trim().length > 0 ? 'complete' : 'error',
+        error:
+          partialContent.trim().length > 0
+            ? undefined
+            : 'Generation stopped before any text was received.',
+      };
+      void persistAssistantMessage(active.conversationId, finalizedMsg);
+    }
+  }, [persistAssistantMessage]);
 
   const runAssistantStream = useCallback(
     async (
       conversationId: string,
       historyForApi: Array<{ role: 'user' | 'assistant'; content: string }>,
-      assistantMsgId: string,
-      modelId: string
+      assistantMsg: ChatMessage,
+      modelId: string,
+      providerId?: ProviderId
     ) => {
-      if (abortRef.current) {
-        abortRef.current.abort();
+      if (activeStreamRef.current) {
+        stopGeneration();
       }
+
       const controller = new AbortController();
-      abortRef.current = controller;
+      let accumulatedContent = '';
+      let finalized = false;
+
+      const markFinalized = () => {
+        if (finalized) return false;
+        finalized = true;
+        return true;
+      };
+
+      activeStreamRef.current = {
+        controller,
+        conversationId,
+        assistantMsgId: assistantMsg.id,
+        modelId,
+        providerId,
+        createdAt: assistantMsg.createdAt,
+        getContent: () => accumulatedContent,
+        markFinalized,
+      };
       setIsGenerating(true);
 
-      const updateAssistant = (updater: (msg: ChatMessage) => ChatMessage) => {
+      const updateAssistantUi = (updater: (msg: ChatMessage) => ChatMessage) => {
         setConversations((prev) =>
           prev.map((c) =>
             c.id === conversationId
@@ -316,12 +526,27 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
                   ...c,
                   updatedAt: new Date().toISOString(),
                   messages: c.messages.map((m) =>
-                    m.id === assistantMsgId ? updater(m) : m
+                    m.id === assistantMsg.id ? updater(m) : m
                   ),
                 }
               : c
           )
         );
+      };
+
+      const finalizeAssistant = async (
+        status: 'complete' | 'error',
+        errorMessage?: string
+      ) => {
+        if (!markFinalized()) return;
+        const finalMsg: ChatMessage = {
+          ...assistantMsg,
+          content: accumulatedContent,
+          status,
+          error: errorMessage,
+        };
+        updateAssistantUi(() => finalMsg);
+        await persistAssistantMessage(conversationId, finalMsg);
       };
 
       try {
@@ -330,8 +555,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
           body: JSON.stringify({
+            providerId,
             modelId,
-            language: settings.language,
+            language: settingsRef.current.language,
             messages: historyForApi,
           }),
         });
@@ -344,16 +570,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           } catch {
             // Keep default HTTP error message
           }
-          updateAssistant((m) => ({ ...m, status: 'error', error: errText }));
+          await finalizeAssistant('error', errText);
           return;
         }
 
         if (!res.body) {
-          updateAssistant((m) => ({
-            ...m,
-            status: 'error',
-            error: 'Server returned an empty response stream.',
-          }));
+          await finalizeAssistant('error', 'Server returned an empty response stream.');
           return;
         }
 
@@ -383,23 +605,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
               };
 
               if (event.type === 'delta' && event.text) {
-                const chunk = event.text;
-                updateAssistant((m) => ({
+                accumulatedContent += event.text;
+                const snapshot = accumulatedContent;
+                updateAssistantUi((m) => ({
                   ...m,
-                  content: m.content + chunk,
+                  content: snapshot,
                 }));
               } else if (event.type === 'error') {
-                updateAssistant((m) => ({
-                  ...m,
-                  status: 'error',
-                  error: event.message || 'Streaming interrupted.',
-                }));
+                await finalizeAssistant('error', event.message || 'Streaming interrupted.');
                 return;
               } else if (event.type === 'done') {
-                updateAssistant((m) => ({
-                  ...m,
-                  status: 'complete',
-                }));
+                await finalizeAssistant('complete');
                 return;
               }
             } catch {
@@ -408,29 +624,28 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
-        updateAssistant((m) =>
-          m.status === 'streaming' ? { ...m, status: 'complete' } : m
-        );
+        await finalizeAssistant('complete');
       } catch (err) {
         if (controller.signal.aborted) {
-          updateAssistant((m) => ({ ...m, status: 'complete' }));
+          const finalStatus = accumulatedContent.trim().length > 0 ? 'complete' : 'error';
+          const finalError =
+            finalStatus === 'error'
+              ? 'Generation stopped before any text was received.'
+              : undefined;
+          await finalizeAssistant(finalStatus, finalError);
           return;
         }
         const message =
           err instanceof Error ? err.message : 'Network error while streaming response.';
-        updateAssistant((m) => ({
-          ...m,
-          status: 'error',
-          error: message,
-        }));
+        await finalizeAssistant('error', message);
       } finally {
-        if (abortRef.current === controller) {
-          abortRef.current = null;
+        if (activeStreamRef.current?.controller === controller) {
+          activeStreamRef.current = null;
         }
         setIsGenerating(false);
       }
     },
-    [settings.language]
+    [persistAssistantMessage, stopGeneration]
   );
 
   const sendMessage = useCallback(
@@ -438,24 +653,26 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       const content = rawText.trim();
       if (!content || isGenerating) return;
 
-      const modelId =
-        availableModels.find((m) => m.id === selectedModelId)?.id ??
-        availableModels[0]?.id ??
-        '';
+      const selectedModel =
+        availableModels.find((m) => m.id === selectedModelId) ?? availableModels[0];
 
-      if (!modelId) {
+      if (!selectedModel) {
         pushToast({
           title: 'Provider setup required',
-          description: 'Configure GROQ_API_KEY and select an available model first.',
+          description:
+            'Configure GROQ_API_KEY or OPENROUTER_API_KEY and select an available model first.',
           variant: 'warning',
         });
         return;
       }
 
+      const modelId = selectedModel.id;
+      const providerId = selectedModel.providerId;
       const nowIso = new Date().toISOString();
+      const assistantCreatedAt = new Date(Date.now() + 1).toISOString();
 
       const userMsg: ChatMessage = {
-        id: makeId('msg'),
+        id: makeUuid(),
         role: 'user',
         content,
         createdAt: nowIso,
@@ -463,16 +680,18 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       };
 
       const assistantMsg: ChatMessage = {
-        id: makeId('msg'),
+        id: makeUuid(),
         role: 'assistant',
         content: '',
-        createdAt: nowIso,
+        createdAt: assistantCreatedAt,
         modelId,
+        providerId,
         status: 'streaming',
       };
 
       let targetId = activeScreen === 'chat' ? activeConversationId : null;
       let priorMessages: ChatMessage[] = [];
+      let createdNewConv: Conversation | null = null;
 
       if (targetId) {
         const existing = conversationsRef.current.find((c) => c.id === targetId);
@@ -481,15 +700,18 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
             (m) => m.content.trim().length > 0 && m.status !== 'error'
           );
           setConversations((prev) =>
-            prev.map((c) =>
-              c.id === targetId
-                ? {
-                    ...c,
-                    modelId,
-                    updatedAt: nowIso,
-                    messages: [...c.messages, userMsg, assistantMsg],
-                  }
-                : c
+            sortConversations(
+              prev.map((c) =>
+                c.id === targetId
+                  ? {
+                      ...c,
+                      modelId,
+                      providerId,
+                      updatedAt: nowIso,
+                      messages: [...c.messages, userMsg, assistantMsg],
+                    }
+                  : c
+              )
             )
           );
         } else {
@@ -498,19 +720,42 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (!targetId) {
-        const newId = makeId('conv');
+        const newId = makeUuid();
         targetId = newId;
-        const newConv: Conversation = {
+        createdNewConv = {
           id: newId,
           title: generateTitleFromMessage(content),
           createdAt: nowIso,
           updatedAt: nowIso,
           modelId,
+          providerId,
+          isPinned: false,
+          isArchived: false,
           messages: [userMsg, assistantMsg],
         };
-        setConversations((prev) => [newConv, ...prev]);
+        setConversations((prev) => sortConversations([createdNewConv!, ...prev]));
         setActiveConversationId(newId);
         setActiveScreen('chat');
+      }
+
+      // Persist conversation, user message, and initial pending assistant row before streaming
+      const userId = authUserIdRef.current;
+      if (userId) {
+        if (createdNewConv) {
+          const convRes = await createConversationRow(userId, createdNewConv);
+          if (!convRes.ok && convRes.error) {
+            pushToast({ title: 'Could not save conversation', description: convRes.error, variant: 'warning' });
+          }
+        } else {
+          void updateConversationRow(userId, targetId, { modelId });
+        }
+
+        const userMsgRes = await upsertMessageRow(userId, targetId, userMsg);
+        if (!userMsgRes.ok && userMsgRes.error) {
+          pushToast({ title: 'Could not save message', description: userMsgRes.error, variant: 'warning' });
+        }
+
+        await upsertMessageRow(userId, targetId, assistantMsg);
       }
 
       const apiHistory = [
@@ -518,7 +763,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         { role: 'user' as const, content },
       ];
 
-      await runAssistantStream(targetId, apiHistory, assistantMsg.id, modelId);
+      await runAssistantStream(targetId, apiHistory, assistantMsg, modelId, providerId);
     },
     [
       isGenerating,
@@ -537,56 +782,77 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       const conv = conversationsRef.current.find((c) => c.id === conversationId);
       if (!conv || conv.messages.length === 0) return;
 
-      const modelId =
-        availableModels.find((m) => m.id === selectedModelId)?.id ??
-        availableModels.find((m) => m.id === conv.modelId)?.id ??
-        availableModels[0]?.id ??
-        '';
+      const selectedModel =
+        availableModels.find((m) => m.id === selectedModelId) ??
+        availableModels.find((m) => m.id === conv.modelId) ??
+        availableModels[0];
 
-      if (!modelId) {
+      if (!selectedModel) {
         pushToast({
           title: 'Provider setup required',
-          description: 'Configure GROQ_API_KEY and verify an available model to regenerate.',
+          description:
+            'Configure GROQ_API_KEY or OPENROUTER_API_KEY and verify an available model to regenerate.',
           variant: 'warning',
         });
         return;
       }
 
+      const modelId = selectedModel.id;
+      const providerId = selectedModel.providerId;
+
       let baseMessages = [...conv.messages];
-      if (baseMessages[baseMessages.length - 1]?.role === 'assistant') {
+      const removedAssistant =
+        baseMessages[baseMessages.length - 1]?.role === 'assistant'
+          ? baseMessages[baseMessages.length - 1]
+          : null;
+      if (removedAssistant) {
         baseMessages = baseMessages.slice(0, -1);
       }
+
       const lastUser = baseMessages[baseMessages.length - 1];
       if (!lastUser || lastUser.role !== 'user') return;
 
       const nowIso = new Date().toISOString();
       const assistantMsg: ChatMessage = {
-        id: makeId('msg'),
+        id: makeUuid(),
         role: 'assistant',
         content: '',
         createdAt: nowIso,
         modelId,
+        providerId,
         status: 'streaming',
       };
 
       setConversations((prev) =>
-        prev.map((c) =>
-          c.id === conversationId
-            ? {
-                ...c,
-                modelId,
-                updatedAt: nowIso,
-                messages: [...baseMessages, assistantMsg],
-              }
-            : c
+        sortConversations(
+          prev.map((c) =>
+            c.id === conversationId
+              ? {
+                  ...c,
+                  modelId,
+                  providerId,
+                  updatedAt: nowIso,
+                  messages: [...baseMessages, assistantMsg],
+                }
+              : c
+          )
         )
       );
+
+      const userId = authUserIdRef.current;
+      if (userId) {
+        if (removedAssistant) {
+          void deleteMessageRow(userId, removedAssistant.id);
+        }
+        void updateConversationRow(userId, conversationId, { modelId });
+        await upsertMessageRow(userId, conversationId, assistantMsg);
+      }
 
       const apiHistory = baseMessages
         .filter((m) => m.content.trim().length > 0 && m.status !== 'error')
         .map((m) => ({ role: m.role, content: m.content }));
 
-      await runAssistantStream(conversationId, apiHistory, assistantMsg.id, modelId);
+      await runAssistantStream(conversationId, apiHistory, assistantMsg, modelId, providerId);
     },
     [isGenerating, availableModels, selectedModelId, runAssistantStream, pushToast]
   );
@@ -595,52 +861,225 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     (id: string, nextTitle: string) => {
       const trimmed = nextTitle.trim();
       if (!trimmed) return;
+
+      const previous = conversationsRef.current;
       setConversations((prev) =>
         prev.map((c) => (c.id === id ? { ...c, title: trimmed } : c))
       );
-      pushToast({ title: 'Conversation renamed', variant: 'success' });
+
+      const userId = authUserIdRef.current;
+      if (!userId) {
+        pushToast({ title: 'Conversation renamed', variant: 'success' });
+        return;
+      }
+
+      void updateConversationRow(userId, id, { title: trimmed }).then((res) => {
+        if (!res.ok) {
+          setConversations(previous);
+          pushToast({
+            title: 'Failed to rename conversation',
+            description: res.error,
+            variant: 'warning',
+          });
+          return;
+        }
+        pushToast({ title: 'Conversation renamed', variant: 'success' });
+      });
     },
     [pushToast]
   );
 
+  const togglePinConversation = useCallback(
+    (id: string) => {
+      const target = conversationsRef.current.find((c) => c.id === id);
+      if (!target) return;
+
+      const nextPinned = !target.isPinned;
+      const previous = conversationsRef.current;
+
+      setConversations((prev) =>
+        sortConversations(
+          prev.map((c) => (c.id === id ? { ...c, isPinned: nextPinned } : c))
+        )
+      );
+
+      const userId = authUserIdRef.current;
+      if (!userId) {
+        pushToast({ title: nextPinned ? 'Pinned conversation' : 'Unpinned conversation' });
+        return;
+      }
+
+      void updateConversationRow(userId, id, { isPinned: nextPinned }).then((res) => {
+        if (!res.ok) {
+          setConversations(previous);
+          pushToast({
+            title: 'Failed to update pin status',
+            description: res.error,
+            variant: 'warning',
+          });
+          return;
+        }
+        pushToast({ title: nextPinned ? 'Pinned conversation' : 'Unpinned conversation' });
+      });
+    },
+    [pushToast]
+  );
+
+  const toggleArchiveConversation = useCallback(
+    (id: string) => {
+      const target = conversationsRef.current.find((c) => c.id === id);
+      if (!target) return;
+
+      const nextArchived = !target.isArchived;
+      const previous = conversationsRef.current;
+
+      setConversations((prev) =>
+        sortConversations(
+          prev.map((c) => (c.id === id ? { ...c, isArchived: nextArchived } : c))
+        )
+      );
+
+      if (nextArchived && activeConversationId === id) {
+        setActiveConversationId(null);
+        setActiveScreen('history');
+      }
+
+      const userId = authUserIdRef.current;
+      if (!userId) {
+        pushToast({ title: nextArchived ? 'Conversation archived' : 'Conversation restored' });
+        return;
+      }
+
+      void updateConversationRow(userId, id, { isArchived: nextArchived }).then((res) => {
+        if (!res.ok) {
+          setConversations(previous);
+          pushToast({
+            title: 'Failed to update archive status',
+            description: res.error,
+            variant: 'warning',
+          });
+          return;
+        }
+        pushToast({ title: nextArchived ? 'Conversation archived' : 'Conversation restored' });
+      });
+    },
+    [activeConversationId, pushToast]
+  );
+
   const deleteConversation = useCallback(
     (id: string) => {
+      const previous = conversationsRef.current;
+      const previousActiveId = activeConversationId;
+      const previousScreen = activeScreen;
+
       if (activeConversationId === id) {
         if (isGenerating) stopGeneration();
         setActiveConversationId(null);
         setActiveScreen('history');
       }
       setConversations((prev) => prev.filter((c) => c.id !== id));
-      pushToast({ title: 'Conversation deleted' });
+
+      const userId = authUserIdRef.current;
+      if (!userId) {
+        pushToast({ title: 'Conversation deleted' });
+        return;
+      }
+
+      void deleteConversationRow(userId, id).then((res) => {
+        if (!res.ok) {
+          setConversations(previous);
+          setActiveConversationId(previousActiveId);
+          setActiveScreen(previousScreen);
+          pushToast({
+            title: 'Failed to delete conversation',
+            description: res.error,
+            variant: 'warning',
+          });
+          return;
+        }
+        pushToast({ title: 'Conversation deleted' });
+      });
     },
-    [activeConversationId, isGenerating, stopGeneration, pushToast]
+    [activeConversationId, activeScreen, isGenerating, stopGeneration, pushToast]
   );
 
   const clearAllConversations = useCallback(() => {
+    const previous = conversationsRef.current;
     if (isGenerating) stopGeneration();
     setConversations([]);
     setActiveConversationId(null);
-    const res = localConversationStorage.clearAll();
-    if (!res.ok && res.error) {
-      pushToast({ title: res.error, variant: 'warning' });
+
+    const userId = authUserIdRef.current;
+    if (!userId) {
+      pushToast({ title: 'All session conversations cleared', variant: 'success' });
       return;
     }
-    pushToast({ title: 'All local conversations cleared', variant: 'success' });
+
+    void clearAllConversationRows(userId).then((res) => {
+      if (!res.ok) {
+        setConversations(previous);
+        pushToast({
+          title: 'Failed to clear conversations',
+          description: res.error,
+          variant: 'warning',
+        });
+        return;
+      }
+      pushToast({ title: 'All conversations cleared', variant: 'success' });
+    });
   }, [isGenerating, stopGeneration, pushToast]);
 
-  const updateSettings = useCallback((partial: Partial<SettingsState>) => {
-    setSettings((prev) => ({ ...prev, ...partial }));
-  }, []);
+  const updateSettings = useCallback(
+    (partial: Partial<SettingsState>) => {
+      const previous = settingsRef.current;
+      const next: SettingsState = { ...previous, ...partial };
+      setSettings(next);
 
-  const resetLocalPreferences = useCallback(() => {
+      const userId = authUserIdRef.current;
+      if (!userId) return;
+
+      void saveUserSettings(userId, next).then((res) => {
+        if (!res.ok) {
+          setSettings(previous);
+          pushToast({
+            title: 'Failed to save settings',
+            description: res.error,
+            variant: 'warning',
+          });
+        }
+      });
+    },
+    [pushToast]
+  );
+
+  const resetPreferences = useCallback(() => {
+    const previous = settingsRef.current;
     setSettings(DEFAULT_SETTINGS);
     setSidebarCollapsed(false);
     try {
-      window.localStorage.removeItem(PREFERENCES_STORAGE_KEY);
+      window.localStorage.removeItem(UI_PREFERENCES_STORAGE_KEY);
     } catch {
       // Ignore
     }
-    pushToast({ title: 'Preferences reset to defaults', variant: 'success' });
+
+    const userId = authUserIdRef.current;
+    if (!userId) {
+      pushToast({ title: 'Preferences reset to defaults', variant: 'success' });
+      return;
+    }
+
+    void saveUserSettings(userId, DEFAULT_SETTINGS).then((res) => {
+      if (!res.ok) {
+        setSettings(previous);
+        pushToast({
+          title: 'Failed to reset settings in database',
+          description: res.error,
+          variant: 'warning',
+        });
+        return;
+      }
+      pushToast({ title: 'Preferences reset to defaults', variant: 'success' });
+    });
   }, [pushToast]);
 
   const activeConversation = useMemo(
@@ -656,6 +1095,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     mobileDrawerOpen,
     setMobileDrawerOpen,
     resolvedTheme,
+    authStatus,
+    authError,
+    storageBackend,
+    dataLoading,
+    retryAuth: initializeAuth,
     providerStatus,
     providerLoading,
     providerError,
@@ -663,7 +1107,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     isProviderConfigured,
     refreshProviderStatus,
     selectedModelId,
-    setSelectedModelId,
+    selectedProviderId,
+    setSelectedModel,
     conversations,
     activeConversationId,
     activeConversation,
@@ -674,11 +1119,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     stopGeneration,
     regenerateResponse,
     renameConversation,
+    togglePinConversation,
+    toggleArchiveConversation,
     deleteConversation,
     clearAllConversations,
     settings,
     updateSettings,
-    resetLocalPreferences,
+    resetPreferences,
     toasts,
     pushToast,
     dismissToast,

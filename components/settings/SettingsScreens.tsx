@@ -18,7 +18,10 @@ export function GeneralSettingsScreen() {
     updateSettings,
     conversations,
     clearAllConversations,
-    resetLocalPreferences,
+    resetPreferences,
+    authStatus,
+    authError,
+    retryAuth,
     pushToast,
   } = useAppState();
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
@@ -26,7 +29,7 @@ export function GeneralSettingsScreen() {
   return (
     <SettingsLayout
       title="General settings"
-      description="Composer behavior, assistant language preference, and local conversation data."
+      description="Composer behavior, assistant language preference, and synced conversation data."
     >
       <div className="space-y-4 rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
         <div>
@@ -71,15 +74,30 @@ export function GeneralSettingsScreen() {
       <div className="space-y-4 rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
         <div>
           <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-            Local browser storage
+            Storage &amp; anonymous session
           </h3>
           <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-            Conversations ({conversations.length}) and preferences are saved locally in this
-            browser.
+            {authStatus === 'ready'
+              ? `Synced to Supabase (${conversations.length} ${conversations.length === 1 ? 'conversation' : 'conversations'}) under your automatic anonymous session. Clearing browser storage may remove access to this anonymous session.`
+              : authStatus === 'initializing'
+                ? 'Connecting to your anonymous Supabase session...'
+                : authError ||
+                  'Supabase is not configured. Conversations and settings will not persist across reloads until NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY are set.'}
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2.5">
+          {authStatus === 'error' && (
+            <button
+              type="button"
+              onClick={() => void retryAuth()}
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+            >
+              <RotateCcw size={14} />
+              <span>Retry connection</span>
+            </button>
+          )}
+
           <button
             type="button"
             disabled={conversations.length === 0}
@@ -87,12 +105,12 @@ export function GeneralSettingsScreen() {
             className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[var(--status-danger)]/30 bg-[var(--status-danger-bg)] px-3.5 py-2 text-xs font-medium text-[var(--status-danger)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Trash2 size={14} />
-            <span>Clear local conversations</span>
+            <span>Clear conversations</span>
           </button>
 
           <button
             type="button"
-            onClick={() => resetLocalPreferences()}
+            onClick={() => resetPreferences()}
             className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
           >
             <RotateCcw size={14} />
@@ -104,8 +122,8 @@ export function GeneralSettingsScreen() {
       <Modal
         open={confirmClearOpen}
         onClose={() => setConfirmClearOpen(false)}
-        title="Clear all local conversations?"
-        description="This permanently deletes every saved conversation from your browser storage."
+        title="Clear all conversations?"
+        description="This permanently deletes every saved conversation for this session."
         maxWidthClass="max-w-md"
         footer={
           <>

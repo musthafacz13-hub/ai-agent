@@ -25,7 +25,8 @@ These SQL files were prepared locally because this workspace does not have a liv
 2. Enable **Allow anonymous sign-ins** (under User Signups / Auth settings).
 3. *(Recommended)* Configure **Rate Limits** under **Authentication** → **Rate Limits** for anonymous sign-ins to prevent abuse.
 4. *(Recommended)* Enable **CAPTCHA** (e.g., Turnstile) before public production launch if anonymous traffic is open.
-5. **Project URL & Anon Key** (Settings → API): when you are ready for frontend integration, configure `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in your deployment environment. **Never** expose `SUPABASE_SERVICE_ROLE_KEY` in client code.
+5. **Project URL & Publishable Key** (Project Settings → API Keys): configure `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in your deployment environment (legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY` is also supported as a fallback). **Never** expose `SUPABASE_SERVICE_ROLE_KEY` or secret keys (`sb_secret_*`) in client code.
+6. **Anonymous Account Recovery Limitation**: Because V1 uses Anonymous Sign-Ins without email/OAuth linking, clearing browser site data or switching devices creates a new anonymous user ID and loses access to prior conversations until account linking/upgrade is added in a future version.
 
 ## Frontend ↔ Database Schema Mapping
 
@@ -35,9 +36,10 @@ These SQL files were prepared locally because this workspace does not have a liv
 | `ChatMessage.status: 'complete'` | `messages.status = 'completed'` | Map on write/read |
 | `ChatMessage.status: 'error'` | `messages.status = 'failed'` | Map on write/read |
 | `ChatMessage.modelId` | `messages.metadata->>'modelId'` | Stored in JSONB object |
+| `ChatMessage.providerId` | `messages.metadata->>'providerId'` | `'groq'` or `'openrouter'` |
 | `ChatMessage.error` | `messages.metadata->>'error'` | Stored in JSONB object |
 | `Conversation.modelId` | `conversations.model_id` | Nullable text |
-| *(new in V1)* | `conversations.is_pinned`, `is_archived` | Default `false` |
+| `Conversation.isPinned`, `isArchived` | `conversations.is_pinned`, `is_archived` | Default `false` |
 | `SettingsState.theme` | `user_settings.theme` | Default `'system'` |
 | `SettingsState.fontScale` | `user_settings.font_scale` | Default `'default'` |
 | `SettingsState.language` | `user_settings.language` | Default `'English'` |
