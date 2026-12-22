@@ -4,7 +4,8 @@
 --
 -- STATUS: Prepared locally; NOT executed against live Supabase from this workspace.
 -- Execute in Supabase SQL Editor as postgres (default editor role) after applying
--- both 20261222000000_v1_core_schema.sql and 20261223000000_agent_v1_expansion.sql.
+-- both 20261222000000_v1_core_schema.sql and 20261222010000_agent_v1_expansion.sql
+-- (and privilege hardening migrations 20261222090710 / 20261222091500).
 --
 -- SAFETY: Executes strictly inside BEGIN ... ROLLBACK.
 -- No test users, conversations, messages, runs, tools, sources, memories, or

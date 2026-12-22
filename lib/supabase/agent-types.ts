@@ -27,7 +27,7 @@ export type MemoryStatus = 'active' | 'archived' | 'deleted';
 export type JsonObject = Record<string, unknown>;
 
 // ---------------------------------------------------------------------------
-// Database row types matching supabase/migrations/20261223000000_agent_v1_expansion.sql
+// Database row types matching supabase/migrations/20261222010000_agent_v1_expansion.sql
 // ---------------------------------------------------------------------------
 
 export interface DbAgentRunRow {

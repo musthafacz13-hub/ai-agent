@@ -1,6 +1,6 @@
 -- =============================================================================
 -- Alder AI Agent V1 — Agent Architecture Expansion Migration
--- File: supabase/migrations/20261223000000_agent_v1_expansion.sql
+-- File: supabase/migrations/20261222010000_agent_v1_expansion.sql
 --
 -- Scope & safety:
 --   - Preserves existing core tables: profiles, user_settings, conversations, messages.
