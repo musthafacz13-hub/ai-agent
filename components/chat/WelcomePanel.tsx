@@ -1,8 +1,8 @@
 'use client';
 
-import { FolderKanban, Layers, MessageSquare } from 'lucide-react';
-import { BrandLogo } from '@/components/ui/BrandLogo';
+import { ArrowRight } from 'lucide-react';
 import { ChatComposer } from '@/components/chat/ChatComposer';
+import { BrandLogo } from '@/components/ui/BrandLogo';
 import { ResponsiveContainer } from '@/components/ui/ResponsiveContainer';
 import { useAppState } from '@/context/AppStateContext';
 
@@ -11,61 +11,117 @@ interface WelcomePanelProps {
 }
 
 export function WelcomePanel({ mode }: WelcomePanelProps) {
-  const { navigate } = useAppState();
+  const {
+    conversations,
+    selectConversation,
+    navigate,
+    providerStatus,
+    providerLoading,
+    availableModels,
+    isProviderConfigured,
+    selectedModelId,
+  } = useAppState();
+
+  const primaryProvider = providerStatus?.providers.find((p) => p.primary);
+  const activeModel =
+    availableModels.find((m) => m.id === selectedModelId)?.id ??
+    availableModels[0]?.id ??
+    null;
 
   return (
-    <div className="flex min-h-[calc(100vh-3.25rem)] flex-col justify-between py-8 sm:py-12">
-      <ResponsiveContainer size="reading" className="my-auto flex flex-col items-center">
-        <div className="w-full">
-          <div className="mb-8 text-center">
-            <div className="mb-4 flex justify-center">
+    <div className="flex min-h-[calc(100dvh-3.5rem)] flex-col justify-center py-6 sm:py-10">
+      <ResponsiveContainer size="reading" className="flex flex-col items-center">
+        <div className="w-full min-w-0">
+          <div className="mb-5 text-center sm:mb-7">
+            <div className="mb-3 flex justify-center sm:mb-4">
               <BrandLogo size="md" showWordmark={false} />
             </div>
+
             <h2 className="font-serif-editorial text-2xl font-medium tracking-tight text-[var(--text-primary)] sm:text-[32px]">
               {mode === 'home' ? 'How can I help today?' : 'New conversation'}
             </h2>
-            <p className="mt-2 text-sm text-[var(--text-secondary)]">
-              {mode === 'home'
-                ? 'Personal AI assistant interface. Connect an AI provider to begin conversing.'
-                : 'Composer ready. Connect a backend AI provider to send messages.'}
+
+            <p className="mx-auto mt-1.5 max-w-md text-sm text-[var(--text-secondary)]">
+              A calm workspace for focused writing, research, and code.
             </p>
+
+            <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-[var(--text-secondary)]">
+              {providerLoading ? (
+                <span>Checking provider connection...</span>
+              ) : isProviderConfigured && activeModel ? (
+                <>
+                  <span>{primaryProvider?.name ?? 'Groq'} connected</span>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => navigate('models')}
+                    className="font-mono-code max-w-[220px] truncate underline decoration-[var(--border-strong)] underline-offset-4 hover:text-[var(--text-primary)]"
+                  >
+                    {activeModel}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span>{primaryProvider?.name ?? 'Groq'} not configured</span>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => navigate('models')}
+                    className="font-medium text-[var(--accent)] hover:underline"
+                  >
+                    Configure provider
+                  </button>
+                </>
+              )}
+            </div>
           </div>
 
           <ChatComposer
             autoFocus={mode === 'new-chat'}
-            placeholder="Write a message..."
+            placeholder="Ask a question, draft text, or paste code..."
           />
 
-          <p className="mt-3 text-center text-[11px] text-[var(--text-secondary)]">
-            No AI backend connected · Responses and saved history require server integration.
-          </p>
+          {mode === 'home' && conversations.length > 0 && (
+            <div className="mt-8 border-t border-[var(--border-subtle)] pt-5 sm:mt-10 sm:pt-6">
+              <div className="flex items-center justify-between pb-3">
+                <h3 className="text-xs font-medium text-[var(--text-secondary)]">
+                  Recent conversations
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => navigate('history')}
+                  className="inline-flex min-h-[32px] items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  <span>View all</span>
+                  <ArrowRight size={12} />
+                </button>
+              </div>
 
-          {mode === 'home' && (
-            <div className="mt-10 border-t border-[var(--border-subtle)] pt-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-                  <MessageSquare size={14} />
-                  <span>No conversations yet.</span>
-                </div>
-
-                <div className="flex items-center gap-4 text-xs">
+              <div className="divide-y divide-[var(--border-subtle)] rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                {conversations.slice(0, 5).map((conv) => (
                   <button
+                    key={conv.id}
                     type="button"
-                    onClick={() => navigate('projects')}
-                    className="inline-flex items-center gap-1.5 text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                    onClick={() => selectConversation(conv.id)}
+                    className="flex min-h-[52px] w-full items-center justify-between gap-3 px-3.5 py-3 text-left transition-colors hover:bg-[var(--bg-hover)] first:rounded-t-[12px] last:rounded-b-[12px] sm:px-4"
                   >
-                    <FolderKanban size={13} />
-                    <span>Projects</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-[var(--text-primary)]">
+                        {conv.title}
+                      </p>
+                      <p className="mt-0.5 truncate text-xs text-[var(--text-secondary)]">
+                        <span className="tabular-nums">{conv.messages.length}</span> messages ·{' '}
+                        <span className="font-mono-code text-[11px]">{conv.modelId}</span>
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-xs tabular-nums text-[var(--text-secondary)]">
+                      {new Date(conv.updatedAt).toLocaleDateString([], {
+                        month: 'short',
+                        day: 'numeric',
+                      })}
+                    </span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate('artifacts')}
-                    className="inline-flex items-center gap-1.5 text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
-                  >
-                    <Layers size={13} />
-                    <span>Artifacts</span>
-                  </button>
-                </div>
+                ))}
               </div>
             </div>
           )}

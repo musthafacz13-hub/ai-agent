@@ -96,12 +96,25 @@
     background-color: var(--bg-main);
     color: var(--text-primary);
     font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 15px;
     overflow-x: hidden;
   }
 
   * {
     border-color: var(--border-subtle);
   }
+}
+
+html[data-font-scale="compact"] body {
+  font-size: 14px;
+}
+
+html[data-font-scale="default"] body {
+  font-size: 15px;
+}
+
+html[data-font-scale="comfortable"] body {
+  font-size: 16px;
 }
 
 .font-serif-editorial {

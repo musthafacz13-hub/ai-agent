@@ -1,32 +1,20 @@
-import { CustomInstructionsState, SettingsState } from './types';
+import { SettingsState, SupportedLanguage } from './types';
+
+export const SUPPORTED_LANGUAGES: SupportedLanguage[] = [
+  'English',
+  'Spanish',
+  'French',
+  'German',
+  'Japanese',
+];
 
 export const DEFAULT_SETTINGS: SettingsState = {
-  theme: 'light',
+  theme: 'system',
   fontScale: 'default',
-  compactSidebar: false,
   enterToSend: true,
-  showTimestamps: true,
-  streamPresentation: true,
-  soundEffects: false,
-  desktopNotifications: false,
-  digestEmails: false,
-  quietHoursEnabled: true,
-  quietHoursRange: '22:00 – 07:30',
-  saveHistory: true,
-  memorySuggestions: true,
+  language: 'English',
   reduceMotion: false,
-  language: 'English (US)',
-  timezone: 'America/Los_Angeles (PST)',
-  responseLength: 'balanced',
-  assistantTone: 'editorial',
-  includeCitations: true,
-  autoFormatCode: true,
-  defaultToolPermission: 'ask',
 };
 
-export const DEFAULT_INSTRUCTIONS: CustomInstructionsState = {
-  enabled: false,
-  roleFocus: '',
-  responseStyle: '',
-  constraints: '',
-};
+export const PREFERENCES_STORAGE_KEY = 'alder_v1_preferences';
+export const CONVERSATIONS_STORAGE_KEY = 'alder_v1_conversations';

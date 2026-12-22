@@ -2,24 +2,16 @@
 
 import React from 'react';
 import {
-  Archive,
-  Brain,
   Clock,
   Cpu,
-  FolderKanban,
-  Layers,
-  MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
   Settings,
-  ShieldCheck,
-  Sliders,
   SquarePen,
-  Wrench,
+  X,
 } from 'lucide-react';
 import { BrandLogo } from '@/components/ui/BrandLogo';
-import { ProfileMenu } from '@/components/layout/ProfileMenu';
 import { useAppState } from '@/context/AppStateContext';
 import { ScreenId } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -28,27 +20,30 @@ interface NavContentProps {
   collapsed?: boolean;
   onToggleCollapse?: () => void;
   isMobile?: boolean;
+  onCloseMobile?: () => void;
 }
 
 export function SidebarNavContent({
   collapsed = false,
   onToggleCollapse,
   isMobile = false,
+  onCloseMobile,
 }: NavContentProps) {
   const {
     activeScreen,
     navigate,
     conversations,
+    activeConversationId,
+    selectConversation,
     startNewChat,
-    settings,
+    isProviderConfigured,
+    providerLoading,
   } = useAppState();
-
-  const compact = settings.compactSidebar;
 
   const navItemClass = (screens: ScreenId[]) =>
     cn(
-      'flex w-full items-center gap-2.5 rounded-[9px] text-sm transition-colors focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
-      compact ? 'px-2.5 py-1.5' : 'px-2.5 py-2',
+      'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
+      isMobile ? 'min-h-[44px]' : 'min-h-[40px]',
       collapsed && 'justify-center px-0',
       screens.includes(activeScreen)
         ? 'bg-[var(--bg-hover)] font-medium text-[var(--text-primary)]'
@@ -56,22 +51,33 @@ export function SidebarNavContent({
     );
 
   return (
-    <div className="flex h-full flex-col bg-[var(--bg-muted)]">
-      {/* Top Identity & Collapse */}
+    <div className="flex h-full min-w-0 flex-col bg-[var(--bg-muted)]">
+      {/* Top Brand & Collapse / Mobile Close */}
       <div
         className={cn(
-          'flex items-center justify-between px-3 pt-3.5 pb-2',
-          collapsed && 'flex-col gap-2 px-2'
+          'flex shrink-0 items-center justify-between gap-2 px-3 pt-3 pb-2',
+          collapsed && 'flex-col px-2'
         )}
       >
         <button
           type="button"
           onClick={() => navigate('home')}
-          className="rounded-lg p-1 text-left transition-colors hover:bg-[var(--bg-hover)]"
-          title="Assistant home"
+          className="min-w-0 rounded-lg p-1.5 text-left transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+          title="Home"
         >
           <BrandLogo size="sm" showWordmark={!collapsed} />
         </button>
+
+        {isMobile && onCloseMobile && (
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label="Close navigation menu"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+          >
+            <X size={18} />
+          </button>
+        )}
 
         {!isMobile && onToggleCollapse && (
           <button
@@ -79,7 +85,7 @@ export function SidebarNavContent({
             onClick={onToggleCollapse}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             title={collapsed ? 'Expand sidebar (⌘B)' : 'Collapse sidebar (⌘B)'}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
           >
             {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
           </button>
@@ -87,14 +93,14 @@ export function SidebarNavContent({
       </div>
 
       {/* Primary Actions */}
-      <div className="space-y-1 px-2.5 pt-1">
+      <div className="shrink-0 space-y-1 px-2.5 pt-1">
         <button
           type="button"
           onClick={() => startNewChat()}
-          title="New chat"
+          title="New conversation"
           className={cn(
-            'flex w-full items-center gap-2.5 rounded-[9px] text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]',
-            compact ? 'px-2.5 py-1.5' : 'px-2.5 py-2',
+            'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
+            isMobile ? 'min-h-[44px]' : 'min-h-[40px]',
             collapsed && 'justify-center px-0',
             activeScreen === 'new-chat' && 'bg-[var(--bg-hover)]'
           )}
@@ -113,154 +119,106 @@ export function SidebarNavContent({
         >
           <Search size={16} className="shrink-0" />
           {!collapsed && (
-            <span className="flex flex-1 items-center justify-between truncate">
-              <span>Search</span>
-              <kbd className="font-mono-code text-[10px] text-[var(--text-tertiary)]">⌘K</kbd>
+            <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+              <span className="truncate">Search</span>
+              {!isMobile && (
+                <kbd className="font-mono-code shrink-0 text-[10px] text-[var(--text-tertiary)]">
+                  ⌘K
+                </kbd>
+              )}
             </span>
           )}
         </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('history')}
+          title="Conversation history"
+          className={navItemClass(['history'])}
+        >
+          <Clock size={16} className="shrink-0" />
+          {!collapsed && <span className="truncate">History</span>}
+        </button>
       </div>
 
-      {/* Scrollable Workspace Navigation */}
-      <div className="mt-3 flex-1 overflow-y-auto px-2.5 pb-3">
-        <nav aria-label="Workspace sections" className="space-y-0.5">
-          <button
-            type="button"
-            onClick={() => navigate('chat')}
-            title="Chat view"
-            className={navItemClass(['chat'])}
-          >
-            <MessageSquare size={16} className="shrink-0" />
-            {!collapsed && <span className="truncate">Chats</span>}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate('projects')}
-            title="Projects"
-            className={navItemClass(['projects', 'project-detail'])}
-          >
-            <FolderKanban size={16} className="shrink-0" />
-            {!collapsed && <span className="truncate">Projects</span>}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate('artifacts')}
-            title="Artifacts"
-            className={navItemClass(['artifacts', 'artifact-viewer'])}
-          >
-            <Layers size={16} className="shrink-0" />
-            {!collapsed && <span className="truncate">Artifacts</span>}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate('history')}
-            title="Conversation history"
-            className={navItemClass(['history'])}
-          >
-            <Clock size={16} className="shrink-0" />
-            {!collapsed && <span className="truncate">History</span>}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate('archived')}
-            title="Archived conversations"
-            className={navItemClass(['archived'])}
-          >
-            <Archive size={16} className="shrink-0" />
-            {!collapsed && <span className="truncate">Archived</span>}
-          </button>
-        </nav>
-
-        {/* Assistant Controls */}
+      {/* Saved Conversations List */}
+      <div className="mt-4 min-h-0 flex-1 overflow-y-auto px-2.5 pb-3">
         {!collapsed && (
-          <div className="mt-5">
-            <p className="px-2.5 pb-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
-              Assistant
-            </p>
-            <div className="space-y-0.5">
-              <button
-                type="button"
-                onClick={() => navigate('models')}
-                className={navItemClass(['models'])}
-              >
-                <Cpu size={15} className="shrink-0" />
-                <span className="truncate">Models</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('preferences')}
-                className={navItemClass(['preferences', 'instructions'])}
-              >
-                <Sliders size={15} className="shrink-0" />
-                <span className="truncate">Preferences</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('memory')}
-                className={navItemClass(['memory'])}
-              >
-                <Brain size={15} className="shrink-0" />
-                <span className="truncate">Memory</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('tools')}
-                className={navItemClass(['tools'])}
-              >
-                <Wrench size={15} className="shrink-0" />
-                <span className="truncate">Connected tools</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('tool-permissions')}
-                className={navItemClass(['tool-permissions'])}
-              >
-                <ShieldCheck size={15} className="shrink-0" />
-                <span className="truncate">Tool permissions</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Recents Empty State */}
-        {!collapsed && (
-          <div className="mt-5">
+          <div>
             <div className="flex items-center justify-between px-2.5 pb-1.5">
-              <span className="text-[11px] font-medium text-[var(--text-secondary)]">Recents</span>
+              <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                Conversations
+              </span>
+              {conversations.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => navigate('history')}
+                  className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                >
+                  All
+                </button>
+              )}
             </div>
-            {conversations.length === 0 && (
-              <p className="px-2.5 py-1.5 text-xs text-[var(--text-tertiary)]">
+
+            {conversations.length === 0 ? (
+              <p className="px-2.5 py-2 text-xs text-[var(--text-tertiary)]">
                 No conversations yet.
               </p>
+            ) : (
+              <div className="space-y-0.5">
+                {conversations.slice(0, 15).map((conv) => {
+                  const isActive = activeScreen === 'chat' && activeConversationId === conv.id;
+                  return (
+                    <button
+                      key={conv.id}
+                      type="button"
+                      onClick={() => selectConversation(conv.id)}
+                      className={cn(
+                        'flex w-full items-center rounded-[8px] px-2.5 py-2 text-left text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
+                        isMobile && 'min-h-[44px]',
+                        isActive
+                          ? 'bg-[var(--bg-hover)] font-medium text-[var(--text-primary)]'
+                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                      )}
+                    >
+                      <span className="truncate">{conv.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
             )}
           </div>
         )}
       </div>
 
-      {/* Bottom Settings & Workspace Menu */}
-      <div className="border-t border-[var(--border-subtle)] p-2.5 space-y-1">
+      {/* Bottom V1 Controls */}
+      <div className="shrink-0 space-y-0.5 border-t border-[var(--border-subtle)] p-2.5">
+        <button
+          type="button"
+          onClick={() => navigate('models')}
+          title="Models & provider"
+          className={navItemClass(['models'])}
+        >
+          <Cpu size={16} className="shrink-0" />
+          {!collapsed && (
+            <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+              <span className="truncate">Models</span>
+              <span className="shrink-0 text-[11px] text-[var(--text-tertiary)]">
+                {providerLoading ? '...' : isProviderConfigured ? 'Ready' : 'Setup'}
+              </span>
+            </span>
+          )}
+        </button>
+
         <button
           type="button"
           onClick={() => navigate('settings-general')}
           title="Settings"
-          className={navItemClass([
-            'settings-general',
-            'settings-appearance',
-            'settings-notifications',
-            'settings-privacy',
-            'settings-account',
-            'help',
-          ])}
+          className={navItemClass(['settings-general', 'settings-appearance'])}
         >
           <Settings size={16} className="shrink-0" />
           {!collapsed && <span className="truncate">Settings</span>}
         </button>
-
-        <ProfileMenu collapsed={collapsed} />
       </div>
     </div>
   );
@@ -273,8 +231,8 @@ export function AppSidebar() {
     <aside
       aria-label="Primary sidebar"
       className={cn(
-        'hidden md:block shrink-0 border-r border-[var(--border-subtle)] transition-[width] duration-200 ease-out h-screen sticky top-0',
-        sidebarCollapsed ? 'w-[64px]' : 'w-[264px]'
+        'sticky top-0 hidden h-screen shrink-0 border-r border-[var(--border-subtle)] transition-[width] duration-200 ease-out md:block',
+        sidebarCollapsed ? 'w-[64px]' : 'w-[260px]'
       )}
     >
       <SidebarNavContent
