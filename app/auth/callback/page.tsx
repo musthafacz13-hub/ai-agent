@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, ArrowRight, CheckCircle2, Loader2, RotateCcw } from 'lucide-react';
 import { BrandLogo } from '@/components/ui/BrandLogo';
-import { ThemeProvider } from '@/components/ui/ThemeProvider';
 import { completeMagicLinkCallback, CallbackCompletionResult } from '@/lib/supabase/auth';
 import { AuthCallbackErrorReason } from '@/lib/supabase/auth-helpers';
 
@@ -131,7 +130,7 @@ function AuthCallbackContent() {
                 <button
                   type="button"
                   onClick={() =>
-                    router.replace(`/?auth_error=${encodeURIComponent(state.reason)}`)
+                    router.replace(`/signin?auth_error=${encodeURIComponent(state.reason)}`)
                   }
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-[var(--accent)] px-4 py-2.5 text-xs font-medium text-[var(--accent-foreground)] transition-colors hover:bg-[var(--accent-hover)]"
                 >
@@ -148,9 +147,5 @@ function AuthCallbackContent() {
 }
 
 export default function AuthCallbackPage() {
-  return (
-    <ThemeProvider>
-      <AuthCallbackContent />
-    </ThemeProvider>
-  );
+  return <AuthCallbackContent />;
 }

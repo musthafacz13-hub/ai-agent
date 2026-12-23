@@ -1,13 +1,17 @@
 'use client';
 
-import { AlertCircle, Moon, Sun, X } from 'lucide-react';
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { AlertCircle, ArrowLeft, Moon, Sun, X } from 'lucide-react';
 import { motion, MotionConfig } from 'motion/react';
 import { MagicLinkForm } from '@/components/auth/MagicLinkForm';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { useAppState } from '@/context/AppStateContext';
+import { getCallbackNoticeFromQueryParam } from '@/lib/supabase/auth-helpers';
 
 export function MagicLinkAuthScreen() {
   const {
+    authStatus,
     resolvedTheme,
     settings,
     updateSettings,
@@ -15,15 +19,45 @@ export function MagicLinkAuthScreen() {
     clearAuthNotice,
     authError,
   } = useAppState();
+  const [routeNotice, setRouteNotice] = useState<string | null>(null);
 
-  const noticeText = authNotice || authError;
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      try {
+        const url = new URL(window.location.href);
+        const mapped = getCallbackNoticeFromQueryParam(url.searchParams.get('auth_error'));
+        if (mapped) {
+          setRouteNotice(mapped);
+          url.searchParams.delete('auth_error');
+          window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+        }
+      } catch {
+        // Ignore URL parsing errors
+      }
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  const noticeText = routeNotice || authNotice || authError;
 
   return (
     <MotionConfig reducedMotion={settings.reduceMotion ? 'always' : 'user'}>
       <div className="flex min-h-dvh w-full flex-col justify-between bg-[var(--bg-main)] px-4 py-5 text-[var(--text-primary)] sm:px-6 sm:py-8">
         {/* Top bar */}
-        <header className="mx-auto flex w-full max-w-5xl items-center justify-between">
-          <BrandLogo size="md" showWordmark />
+        <header className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            >
+              <ArrowLeft size={15} />
+              <span>Home</span>
+            </Link>
+            <span className="h-4 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
+            <Link href="/" aria-label="Alder home" className="py-1">
+              <BrandLogo size="md" showWordmark />
+            </Link>
+          </div>
 
           <button
             type="button"
@@ -60,14 +94,19 @@ export function MagicLinkAuthScreen() {
                 <p className="min-w-0 flex-1 text-xs leading-relaxed text-[var(--text-primary)]">
                   {noticeText}
                 </p>
-                <button
-                  type="button"
-                  onClick={clearAuthNotice}
-                  aria-label="Dismiss notice"
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                >
-                  <X size={14} />
-                </button>
+                {authStatus !== 'unconfigured' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRouteNotice(null);
+                      clearAuthNotice();
+                    }}
+                    aria-label="Dismiss notice"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
               </div>
             )}
 

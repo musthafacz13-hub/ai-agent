@@ -1,8 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { MagicLinkAuthScreen } from '@/components/auth/MagicLinkAuthScreen';
-import { SplashScreen } from '@/components/auth/SplashScreen';
+import { LandingPage } from '@/components/landing/LandingPage';
 import { ActiveConversationView } from '@/components/chat/ActiveConversationView';
 import { ConversationList } from '@/components/chat/ConversationList';
 import { ConversationSearch } from '@/components/chat/ConversationSearch';
@@ -50,19 +49,10 @@ export function AppShell() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [authStatus, navigate, setSidebarCollapsed, sidebarCollapsed, startNewChat]);
 
-  if (authStatus === 'initializing' || authStatus === 'error' || authStatus === 'unconfigured') {
+  if (authStatus !== 'authenticated') {
     return (
       <>
-        <SplashScreen />
-        <ToastViewport />
-      </>
-    );
-  }
-
-  if (authStatus === 'unauthenticated') {
-    return (
-      <>
-        <MagicLinkAuthScreen />
+        <LandingPage />
         <ToastViewport />
       </>
     );

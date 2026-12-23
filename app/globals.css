@@ -88,6 +88,7 @@
   html {
     background-color: var(--bg-main);
     color: var(--text-primary);
+    scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -145,6 +146,10 @@ html[data-font-scale="comfortable"] body {
 }
 
 /* Respect reduced motion preference or app-level reduce-motion class */
+html.reduce-motion {
+  scroll-behavior: auto;
+}
+
 .reduce-motion *,
 .reduce-motion *::before,
 .reduce-motion *::after {
@@ -154,6 +159,10 @@ html[data-font-scale="comfortable"] body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
   *,
   *::before,
   *::after {

@@ -558,6 +558,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setAuthError(null);
     setAuthNotice(null);
     setAuthStatus('unauthenticated');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
     pushToast({ title: 'Signed out' });
   }, [pushToast, stopGeneration]);
 
