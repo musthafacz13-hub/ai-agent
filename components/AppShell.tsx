@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect } from 'react';
+import { MagicLinkAuthScreen } from '@/components/auth/MagicLinkAuthScreen';
+import { SplashScreen } from '@/components/auth/SplashScreen';
 import { ActiveConversationView } from '@/components/chat/ActiveConversationView';
 import { ConversationList } from '@/components/chat/ConversationList';
 import { ConversationSearch } from '@/components/chat/ConversationSearch';
@@ -18,6 +20,7 @@ import { useAppState } from '@/context/AppStateContext';
 
 export function AppShell() {
   const {
+    authStatus,
     activeScreen,
     navigate,
     sidebarCollapsed,
@@ -26,6 +29,8 @@ export function AppShell() {
   } = useAppState();
 
   useEffect(() => {
+    if (authStatus !== 'authenticated') return;
+
     const handleKeyDown = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       if (!mod) return;
@@ -43,7 +48,25 @@ export function AppShell() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [navigate, setSidebarCollapsed, sidebarCollapsed, startNewChat]);
+  }, [authStatus, navigate, setSidebarCollapsed, sidebarCollapsed, startNewChat]);
+
+  if (authStatus === 'initializing' || authStatus === 'error' || authStatus === 'unconfigured') {
+    return (
+      <>
+        <SplashScreen />
+        <ToastViewport />
+      </>
+    );
+  }
+
+  if (authStatus === 'unauthenticated') {
+    return (
+      <>
+        <MagicLinkAuthScreen />
+        <ToastViewport />
+      </>
+    );
+  }
 
   const renderScreen = () => {
     switch (activeScreen) {

@@ -14,7 +14,12 @@ export type FontScale = 'compact' | 'default' | 'comfortable';
 
 export type SupportedLanguage = 'English' | 'Spanish' | 'French' | 'German' | 'Japanese';
 
-export type AuthStatus = 'initializing' | 'ready' | 'unconfigured' | 'error';
+export type AuthStatus =
+  | 'initializing'
+  | 'authenticated'
+  | 'unauthenticated'
+  | 'unconfigured'
+  | 'error';
 
 export type StorageBackend = 'supabase' | 'unconfigured';
 

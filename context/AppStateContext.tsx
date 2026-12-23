@@ -12,7 +12,8 @@ import React, {
 import { DEFAULT_SETTINGS, UI_PREFERENCES_STORAGE_KEY } from '@/lib/config';
 import { useSystemPrefersDark } from '@/lib/use-hydrated';
 import { generateTitleFromMessage } from '@/lib/storage/conversations';
-import { ensureAnonymousSession } from '@/lib/supabase/auth';
+import { restoreAuthSession, signOutSession } from '@/lib/supabase/auth';
+import { getCallbackNoticeFromQueryParam } from '@/lib/supabase/auth-helpers';
 import { getSupabaseBrowserClient } from '@/lib/supabase/browser';
 import {
   clearAllConversationRows,
@@ -48,9 +49,15 @@ interface AppContextValue {
   setMobileDrawerOpen: (v: boolean) => void;
   resolvedTheme: 'light' | 'dark';
 
-  // Supabase auth & persistence status (anonymous auth, no login screens)
+  // Supabase auth & persistence status (Magic Link authentication + legacy anonymous continuity)
   authStatus: AuthStatus;
   authError: string | null;
+  authEmail: string | null;
+  isAnonymousUser: boolean;
+  authNotice: string | null;
+  clearAuthNotice: () => void;
+  proceedToSignIn: () => void;
+  signOut: () => Promise<void>;
   storageBackend: StorageBackend;
   dataLoading: boolean;
   retryAuth: () => Promise<void>;
@@ -136,6 +143,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const [authStatus, setAuthStatus] = useState<AuthStatus>('initializing');
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authEmail, setAuthEmail] = useState<string | null>(null);
+  const [isAnonymousUser, setIsAnonymousUser] = useState(false);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [authUserId, setAuthUserId] = useState<string | null>(null);
   const [dataLoading, setDataLoading] = useState(false);
 
@@ -170,7 +180,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     authUserIdRef.current = authUserId;
   }, [authUserId]);
 
-  const storageBackend: StorageBackend = authStatus === 'ready' ? 'supabase' : 'unconfigured';
+  const storageBackend: StorageBackend =
+    authStatus === 'authenticated' ? 'supabase' : 'unconfigured';
 
   const pushToast = useCallback((toast: Omit<ToastItem, 'id'>) => {
     const id = makeUuid();
@@ -277,23 +288,41 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     [pushToast]
   );
 
+  const clearAuthNotice = useCallback(() => {
+    setAuthNotice(null);
+    setAuthError(null);
+  }, []);
+
+  const proceedToSignIn = useCallback(() => {
+    setAuthError(null);
+    setAuthStatus('unauthenticated');
+  }, []);
+
   const initializeAuth = useCallback(async () => {
     setAuthStatus('initializing');
     setAuthError(null);
 
-    const result = await ensureAnonymousSession();
-    if (result.status === 'ready' && result.userId) {
+    const result = await restoreAuthSession();
+    if (result.status === 'authenticated' && result.userId) {
+      authUserIdRef.current = result.userId;
       setAuthUserId(result.userId);
-      setAuthStatus('ready');
+      setAuthEmail(result.email);
+      setIsAnonymousUser(result.isAnonymous);
+      setAuthStatus('authenticated');
       setAuthError(null);
-      await hydrateUserData(result.userId);
+      await Promise.all([hydrateUserData(result.userId), refreshProviderStatus()]);
       return;
     }
 
+    authUserIdRef.current = null;
     setAuthUserId(null);
+    setAuthEmail(null);
+    setIsAnonymousUser(false);
+    setConversations([]);
+    setActiveConversationId(null);
     setAuthStatus(result.status);
     setAuthError(result.error);
-  }, [hydrateUserData]);
+  }, [hydrateUserData, refreshProviderStatus]);
 
   // Restore UI-only preferences (sidebar collapse) after mount
   useEffect(() => {
@@ -329,36 +358,72 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   }, [sidebarCollapsed, uiHydrated]);
 
-  // Start anonymous Supabase auth + load live provider status after mount
+  // Restore Supabase session (without auto-creating anonymous users) after mount
   useEffect(() => {
     const id = window.setTimeout(() => {
+      try {
+        const url = new URL(window.location.href);
+        const callbackErr = getCallbackNoticeFromQueryParam(url.searchParams.get('auth_error'));
+        if (callbackErr) {
+          setAuthNotice(callbackErr);
+          url.searchParams.delete('auth_error');
+          window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+        }
+      } catch {
+        // Ignore URL parsing errors
+      }
       void initializeAuth();
-      void refreshProviderStatus();
     }, 0);
     return () => window.clearTimeout(id);
-  }, [initializeAuth, refreshProviderStatus]);
+  }, [initializeAuth]);
 
-  // Listen for session refresh / sign-out events
+  // Listen for session sign-in, email linking, token refresh, or sign-out events
   useEffect(() => {
     const client = getSupabaseBrowserClient();
     if (!client) return;
 
     const { data: subscription } = client.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') {
+        if (activeStreamRef.current) {
+          activeStreamRef.current.controller.abort();
+          activeStreamRef.current = null;
+          setIsGenerating(false);
+        }
+        authUserIdRef.current = null;
         setAuthUserId(null);
-        setAuthStatus('error');
-        setAuthError('Your anonymous session ended. Retry to reconnect.');
-      } else if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session?.user?.id) {
-        setAuthUserId(session.user.id);
-        setAuthStatus('ready');
+        setAuthEmail(null);
+        setIsAnonymousUser(false);
+        setConversations([]);
+        setActiveConversationId(null);
+        setActiveScreen('home');
+        setSettings(DEFAULT_SETTINGS);
+        setAuthStatus('unauthenticated');
         setAuthError(null);
+      } else if (
+        (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') &&
+        session?.user?.id
+      ) {
+        const prevUserId = authUserIdRef.current;
+        const nextUserId = session.user.id;
+        authUserIdRef.current = nextUserId;
+        setAuthUserId(nextUserId);
+        setAuthEmail(session.user.email ?? null);
+        setIsAnonymousUser(Boolean(session.user.is_anonymous));
+        setAuthStatus('authenticated');
+        setAuthError(null);
+        setAuthNotice(null);
+
+        if (prevUserId !== nextUserId) {
+          void hydrateUserData(nextUserId);
+          void refreshProviderStatus();
+        }
       }
     });
 
     return () => {
       subscription.subscription.unsubscribe();
     };
-  }, []);
+  }, [hydrateUserData, refreshProviderStatus]);
 
   const resolvedTheme: 'light' | 'dark' =
     settings.theme === 'system'
@@ -475,6 +540,26 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       void persistAssistantMessage(active.conversationId, finalizedMsg);
     }
   }, [persistAssistantMessage]);
+
+  const signOut = useCallback(async () => {
+    if (activeStreamRef.current) {
+      stopGeneration();
+    }
+    await signOutSession();
+    authUserIdRef.current = null;
+    setAuthUserId(null);
+    setAuthEmail(null);
+    setIsAnonymousUser(false);
+    setConversations([]);
+    setActiveConversationId(null);
+    setActiveScreen('home');
+    setMobileDrawerOpen(false);
+    setSettings(DEFAULT_SETTINGS);
+    setAuthError(null);
+    setAuthNotice(null);
+    setAuthStatus('unauthenticated');
+    pushToast({ title: 'Signed out' });
+  }, [pushToast, stopGeneration]);
 
   const runAssistantStream = useCallback(
     async (
@@ -1089,6 +1174,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     resolvedTheme,
     authStatus,
     authError,
+    authEmail,
+    isAnonymousUser,
+    authNotice,
+    clearAuthNotice,
+    proceedToSignIn,
+    signOut,
     storageBackend,
     dataLoading,
     retryAuth: initializeAuth,

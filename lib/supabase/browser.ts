@@ -16,6 +16,7 @@ export function getSupabaseBrowserClient(): SupabaseClient | null {
   if (!browserClient) {
     browserClient = createClient(env.url, env.key, {
       auth: {
+        flowType: 'pkce',
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: false,

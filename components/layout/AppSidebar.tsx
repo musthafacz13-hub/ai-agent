@@ -4,6 +4,7 @@ import React from 'react';
 import {
   Clock,
   Cpu,
+  LogOut,
   PanelLeftClose,
   PanelLeftOpen,
   Pin,
@@ -39,6 +40,9 @@ export function SidebarNavContent({
     startNewChat,
     isProviderConfigured,
     providerLoading,
+    authEmail,
+    isAnonymousUser,
+    signOut,
   } = useAppState();
 
   const recentConversations = conversations.filter((c) => !c.isArchived);
@@ -225,6 +229,64 @@ export function SidebarNavContent({
           <Settings size={16} className="shrink-0" />
           {!collapsed && <span className="truncate">Settings</span>}
         </button>
+
+        {collapsed ? (
+          <button
+            type="button"
+            onClick={() => {
+              if (isAnonymousUser && conversations.length > 0) {
+                navigate('settings-general');
+              } else {
+                void signOut();
+              }
+            }}
+            title="Sign out"
+            aria-label="Sign out"
+            className={cn(
+              'flex w-full items-center justify-center rounded-[10px] px-0 py-2 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
+              isMobile ? 'min-h-[44px]' : 'min-h-[40px]'
+            )}
+          >
+            <LogOut size={16} className="shrink-0" />
+          </button>
+        ) : (
+          <div className="mt-1 flex items-center justify-between gap-2 rounded-[10px] px-2.5 py-1.5">
+            <button
+              type="button"
+              onClick={() => navigate('settings-general')}
+              className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+              title={authEmail ?? 'Account settings'}
+            >
+              <p className="truncate text-xs font-medium text-[var(--text-primary)]">
+                {isAnonymousUser ? 'Anonymous session' : authEmail ?? 'Signed in'}
+              </p>
+              {isAnonymousUser && (
+                <p className="truncate text-[11px] text-[var(--accent)]">
+                  Link email in Settings
+                </p>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (isAnonymousUser && conversations.length > 0) {
+                  navigate('settings-general');
+                } else {
+                  void signOut();
+                }
+              }}
+              title="Sign out"
+              aria-label="Sign out"
+              className={cn(
+                'flex shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
+                isMobile ? 'h-11 w-11' : 'h-9 w-9'
+              )}
+            >
+              <LogOut size={15} />
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

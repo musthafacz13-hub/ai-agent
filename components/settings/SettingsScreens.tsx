@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Laptop, Moon, RotateCcw, Sun, Trash2 } from 'lucide-react';
+import { Laptop, LogOut, Mail, Moon, RotateCcw, Sun, Trash2 } from 'lucide-react';
+import { MagicLinkForm } from '@/components/auth/MagicLinkForm';
 import { SettingsLayout } from '@/components/settings/SettingsLayout';
 import { Modal } from '@/components/ui/Modal';
 import { SettingsToggle } from '@/components/ui/SettingsToggle';
@@ -20,16 +21,29 @@ export function GeneralSettingsScreen() {
     clearAllConversations,
     resetPreferences,
     authStatus,
+    authEmail,
+    isAnonymousUser,
     authError,
     retryAuth,
+    signOut,
     pushToast,
   } = useAppState();
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [linkEmailOpen, setLinkEmailOpen] = useState(false);
+  const [confirmAnonSignOutOpen, setConfirmAnonSignOutOpen] = useState(false);
+
+  const handleSignOutClick = () => {
+    if (isAnonymousUser && conversations.length > 0) {
+      setConfirmAnonSignOutOpen(true);
+      return;
+    }
+    void signOut();
+  };
 
   return (
     <SettingsLayout
       title="General settings"
-      description="Composer behavior, assistant language preference, and synced conversation data."
+      description="Composer behavior, assistant language preference, and synced account data."
     >
       <div className="space-y-4 rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
         <div>
@@ -74,24 +88,47 @@ export function GeneralSettingsScreen() {
       <div className="space-y-4 rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
         <div>
           <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-            Storage &amp; anonymous session
+            Account &amp; session
           </h3>
           <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-            {authStatus === 'ready'
-              ? `Synced to Supabase (${conversations.length} ${conversations.length === 1 ? 'conversation' : 'conversations'}) under your automatic anonymous session. Clearing browser storage may remove access to this anonymous session.`
+            {authStatus === 'authenticated'
+              ? isAnonymousUser
+                ? `Active legacy anonymous session (${conversations.length} ${conversations.length === 1 ? 'conversation' : 'conversations'}). Link an email address to keep permanent access to your existing conversations and settings.`
+                : `Signed in as ${authEmail ?? 'verified account'} · Synced to Supabase (${conversations.length} ${conversations.length === 1 ? 'conversation' : 'conversations'}).`
               : authStatus === 'initializing'
-                ? 'Connecting to your anonymous Supabase session...'
-                : authError ||
-                  'Supabase is not configured. Conversations and settings will not persist across reloads until NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY are set.'}
+                ? 'Restoring your Supabase session...'
+                : authError || 'Authentication is unavailable.'}
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2.5">
+          {authStatus === 'authenticated' && isAnonymousUser && (
+            <button
+              type="button"
+              onClick={() => setLinkEmailOpen(true)}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[var(--accent)] px-3.5 py-2 text-xs font-medium text-[var(--accent-foreground)] transition-colors hover:bg-[var(--accent-hover)]"
+            >
+              <Mail size={14} />
+              <span>Link email via Magic Link</span>
+            </button>
+          )}
+
+          {authStatus === 'authenticated' && (
+            <button
+              type="button"
+              onClick={handleSignOutClick}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+            >
+              <LogOut size={14} />
+              <span>Sign out</span>
+            </button>
+          )}
+
           {authStatus === 'error' && (
             <button
               type="button"
               onClick={() => void retryAuth()}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
             >
               <RotateCcw size={14} />
               <span>Retry connection</span>
@@ -102,7 +139,7 @@ export function GeneralSettingsScreen() {
             type="button"
             disabled={conversations.length === 0}
             onClick={() => setConfirmClearOpen(true)}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[var(--status-danger)]/30 bg-[var(--status-danger-bg)] px-3.5 py-2 text-xs font-medium text-[var(--status-danger)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[var(--status-danger)]/30 bg-[var(--status-danger-bg)] px-3.5 py-2 text-xs font-medium text-[var(--status-danger)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Trash2 size={14} />
             <span>Clear conversations</span>
@@ -111,7 +148,7 @@ export function GeneralSettingsScreen() {
           <button
             type="button"
             onClick={() => resetPreferences()}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-main)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
           >
             <RotateCcw size={14} />
             <span>Reset preferences</span>
@@ -120,10 +157,62 @@ export function GeneralSettingsScreen() {
       </div>
 
       <Modal
+        open={linkEmailOpen}
+        onClose={() => setLinkEmailOpen(false)}
+        title="Link your email address"
+        description="Preserves your existing conversations and settings under one permanent account."
+        maxWidthClass="max-w-md"
+      >
+        <MagicLinkForm
+          mode="link-anonymous"
+          anonymousConversationCount={conversations.length}
+        />
+      </Modal>
+
+      <Modal
+        open={confirmAnonSignOutOpen}
+        onClose={() => setConfirmAnonSignOutOpen(false)}
+        title="Sign out of anonymous session?"
+        description="Your current anonymous workspace has not been linked to an email address yet."
+        maxWidthClass="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmAnonSignOutOpen(false);
+                setLinkEmailOpen(true);
+              }}
+              className="rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]"
+            >
+              Link email instead
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmAnonSignOutOpen(false);
+                void signOut();
+              }}
+              className="rounded-lg border border-[var(--border-subtle)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+            >
+              Sign out anyway
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm text-[var(--text-secondary)]">
+          If you sign out before linking an email, you will lose access to your{' '}
+          {conversations.length}{' '}
+          {conversations.length === 1 ? 'conversation' : 'conversations'} stored under this
+          anonymous session.
+        </p>
+      </Modal>
+
+      <Modal
         open={confirmClearOpen}
         onClose={() => setConfirmClearOpen(false)}
         title="Clear all conversations?"
-        description="This permanently deletes every saved conversation for this session."
+        description="This permanently deletes every saved conversation for this account."
         maxWidthClass="max-w-md"
         footer={
           <>
